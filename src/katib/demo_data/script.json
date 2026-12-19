@@ -1,0 +1,78 @@
+{
+  "title": "Club Board — Workshop Planning",
+  "language": "auto",
+  "speakers": [
+    "Amina",
+    "Sami"
+  ],
+  "utterances": [
+    {
+      "speaker": "Amina",
+      "text": "Good evening everyone. Let's start with the workshop planning."
+    },
+    {
+      "speaker": "Sami",
+      "text": "Bonjour à tous. La première question est la date. Je pensais au vingt-deux novembre."
+    },
+    {
+      "speaker": "Amina",
+      "text": "That's too close lyoum. The venue needs more notice. Let's move the workshop to December fifth."
+    },
+    {
+      "speaker": "Sami",
+      "text": "Okay, I agree. December fifth works. In sha Allah the venue confirms."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Sami, can you book the venue by November twentieth? C'est urgent."
+    },
+    {
+      "speaker": "Sami",
+      "text": "Yes, I'll book the venue by November twentieth. Bch n3awedhom."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Nour will draft the announcement and send it to me by November twenty-eighth. Mersi Nour."
+    },
+    {
+      "speaker": "Sami",
+      "text": "I'll tell Nour. She can send the draft by November twenty-eighth."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Now the budget. The catering quote is still unclear, on sait pas si le menu fits."
+    },
+    {
+      "speaker": "Sami",
+      "text": "Let's cap catering at three hundred dinars. C'est le maximum."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Agreed. Three hundred dinars maximum. BarakAllah."
+    },
+    {
+      "speaker": "Sami",
+      "text": "I'll confirm the AV equipment by November twenty-second."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Good. I'll ask the treasurer for the exact balance tomorrow."
+    },
+    {
+      "speaker": "Sami",
+      "text": "One more thing. Do we have a backup date if the venue is unavailable?"
+    },
+    {
+      "speaker": "Amina",
+      "text": "Not yet. We still need to decide on a backup date. Maandich idée."
+    },
+    {
+      "speaker": "Sami",
+      "text": "Okay. Let's meet again next Wednesday at six to review everything."
+    },
+    {
+      "speaker": "Amina",
+      "text": "Works for me. À la semaine prochaine. Thanks everyone."
+    }
+  ]
+}

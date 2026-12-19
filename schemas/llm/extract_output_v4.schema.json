@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://katib.local/schemas/llm/extract_output_v4.schema.json",
+  "title": "extract_notes v4 model output (null fields may be omitted, topics without summary)",
+  "type": "object",
+  "required": [
+    "items",
+    "candidate_review",
+    "topics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "segment_ids",
+          "quote",
+          "confidence"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "decision",
+              "action",
+              "question"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "segment_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 1
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          }
+        }
+      }
+    },
+    "candidate_review": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "segment_id",
+          "label"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "segment_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "enum": [
+              "decision",
+              "action",
+              "question",
+              "none"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "first_segment_id",
+          "last_segment_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "summary": {
+            "type": "string"
+          },
+          "first_segment_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_segment_id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

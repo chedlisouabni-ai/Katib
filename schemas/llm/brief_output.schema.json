@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://katib.local/schemas/llm/brief_output.schema.json",
+  "title": "tts_brief model output",
+  "type": "object",
+  "required": ["text"],
+  "additionalProperties": false,
+  "properties": {"text": {"type": "string", "minLength": 20, "maxLength": 2000}}
+}

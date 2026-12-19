@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://katib.local/schemas/llm/qa_output.schema.json",
+  "title": "qa_grounded model output",
+  "type": "object",
+  "required": ["found", "answer", "segment_ids"],
+  "additionalProperties": false,
+  "properties": {
+    "found": {"type": "boolean"},
+    "answer": {"type": "string", "maxLength": 1500},
+    "segment_ids": {"type": "array", "items": {"type": "integer", "minimum": 0}}
+  }
+}

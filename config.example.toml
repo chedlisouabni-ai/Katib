@@ -1,0 +1,79 @@
+# Copy to config.toml and adjust. Environment variables (KATIB_*) override this file.
+
+[app]
+# Spoken language: "auto" detects it per segment (English, French, Tunisian darija,
+# code-switching). Force "en", "fr", "aeb" (darija) or "ar" for a single-language meeting.
+language = "auto"
+# Language of the minutes and the brief: fr | en | ar (quotes stay in the original language).
+output_language = "fr"
+# Language of the interface and of the messages (command line and web): en | fr.
+# Independent of output_language. The web UI also has its own switch (saved in the browser).
+ui_language = "en"
+chunk_seconds = 600
+chunk_chars = 6000
+keep_audio = true
+# Microphone for "katib record": its number or part of its name ("katib mic" lists them).
+# Empty = system default. The web interface chooses its microphone in the browser.
+mic_device = ""
+
+[asr]
+# large-v3-turbo is fast; use distil-large-v3 or small on CPU-only machines.
+# Download once with: .venv/bin/python scripts/download_whisper.py --model <name>
+# (Windows: .venv\Scripts\python scripts\download_whisper.py --model <name>)
+model = "large-v3-turbo"
+device = "auto"          # auto | cuda | cpu
+compute_type = "auto"    # auto (GPU: int8_float16, or float16 if the card refuses int8; CPU: int8) | int8_float16 | int8 | float16
+beam_size = 5
+vad = true
+segment_language = true  # detect the language of every segment
+darija_script = "latin"  # darija heard in Arabic script is written in Latin script (3, 7, 9…)
+
+[llm]
+# qwen2.5:7b-instruct follows the JSON schema reliably and fits in 8 GB VRAM.
+# Katib falls back to deterministic extraction when the configured model is missing.
+# The URL must stay local (127.0.0.1 / localhost): no cloud API is accepted.
+model = "qwen2.5:7b-instruct"
+url = "http://127.0.0.1:11434"
+timeout = 900
+num_ctx = 0              # 0 = auto: 4096 on GPUs with <= 7 GB of VRAM, else 8192
+enabled = true
+temperature = 0.0        # deterministic output
+seed = 42
+keep_alive = "30m"       # keep Qwen loaded between meetings (Ollama frees it after 30 min idle)
+retries = 1              # one retry with the validation errors
+extract_prompt = "v4"    # prompts/extract_notes.v4.md (shorter answer); "v3" = previous version
+minutes_prompt = "v4"    # prompts/minutes.v4.md; "v3" = previous version
+
+[tts]
+voice = "af_heart"       # English voice
+voice_fr = "ff_siwis"    # French voice
+speed = 1.0
+enabled = true
+
+[diarize]
+enabled = true           # separate voices (Pers A, Pers B…) by default; labels stay "approximate"
+method = "auto"          # auto: WeSpeaker voice model when installed (Settings → Models, 26 MB), else no separation
+                         # neural: same; mfcc: older method, merges close voices (see docs/BENCHMARKS.md)
+neural_threshold = 0.45  # distance at which two voice groups stop merging (WeSpeaker)
+threshold = 0.2          # same, for the mfcc method
+max_speakers = 8
+
+[resources]
+# Which models stay loaded on the GPU. "auto" measures free VRAM (nvidia-smi) and keeps
+# Whisper and Qwen side by side only when both fit; "never" = one model at a time
+# (slowest, safest on small cards); "always" = never unload (cards with 12 GB or more).
+keep_models = "auto"
+asr_vram_mb = 2000       # Whisper large-v3-turbo, int8_float16
+llm_vram_mb = 5800       # qwen2.5:7b with num_ctx 8192
+margin_mb = 600
+warm_up = true           # load models in the background when the server starts
+
+[server]
+host = "127.0.0.1"
+port = 7860
+
+# [paths]
+# Where meetings are stored (default: data/ inside the project).
+# On Windows, use single quotes or forward slashes, e.g. data_dir = 'D:\Katib\data'
+# or data_dir = "D:/Katib/data" ("D:\Katib" in double quotes is not valid TOML).
+# data_dir = "data"

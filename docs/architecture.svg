@@ -1,0 +1,327 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1850" height="1600" viewBox="0 0 1850 1600">
+<defs>
+  <filter id="shadow" x="-12%" y="-12%" width="124%" height="132%">
+    <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.09"/>
+  </filter>
+  <marker id="arrowhead" markerWidth="10" markerHeight="8" refX="8" refY="4"
+          orient="auto" markerUnits="strokeWidth">
+    <path d="M0,0 L10,4 L0,8 z" fill="#64748b"/>
+  </marker>
+</defs>
+<rect width="1850" height="1600" fill="#f8fafc"/>
+<text x="50.00" y="60.00" font-family="DejaVu Sans, sans-serif" font-size="34.00" font-weight="bold" fill="#0f172a" xml:space="preserve">Katib — System Architecture</text>
+<text x="50.00" y="91.00" font-family="DejaVu Sans, sans-serif" font-size="15.50" font-weight="normal" fill="#475569" xml:space="preserve">Local, evidence-grounded meeting secretary · audio → transcript → verified minutes → spoken brief</text>
+<text x="50.00" y="116.00" font-family="DejaVu Sans, sans-serif" font-size="11.50" font-weight="normal" fill="#94a3b8" xml:space="preserve">Implementation map for </text>
+<text x="193.64" y="116.00" font-family="DejaVu Sans Mono, monospace" font-size="10.58" font-weight="normal" fill="#0f172a" xml:space="preserve">src/katib/</text>
+<text x="256.84" y="116.00" font-family="DejaVu Sans, sans-serif" font-size="11.50" font-weight="normal" fill="#94a3b8" xml:space="preserve"> · no cloud APIs</text>
+<rect x="1150" y="20" width="670" height="78" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2" filter="url(#shadow)"/>
+<rect x="1168" y="35" width="13" height="13" rx="3" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="1189.00" y="45.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Python orchestration</text>
+<rect x="1328" y="35" width="13" height="13" rx="3" fill="#e9f8ef" stroke="#22a06b" stroke-width="1.5"/>
+<text x="1349.00" y="45.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Local model / audio</text>
+<rect x="1488" y="35" width="13" height="13" rx="3" fill="#fff4e6" stroke="#f59e0b" stroke-width="1.5"/>
+<text x="1509.00" y="45.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">LLM / prompt</text>
+<rect x="1648" y="35" width="13" height="13" rx="3" fill="#fdeef1" stroke="#e11d48" stroke-width="1.5"/>
+<text x="1669.00" y="45.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Grounding gate</text>
+<rect x="1168" y="62" width="13" height="13" rx="3" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="1189.00" y="72.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Data artifact</text>
+<rect x="1328" y="62" width="13" height="13" rx="3" fill="#e6f7f8" stroke="#0f8b8d" stroke-width="1.5"/>
+<text x="1349.00" y="72.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Storage</text>
+<rect x="1488" y="62" width="13" height="13" rx="3" fill="#fff1f2" stroke="#be123c" stroke-width="1.4" stroke-dasharray="3 2"/>
+<text x="1509.00" y="72.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">Fallback path</text>
+<circle cx="1654" cy="69" r="11" fill="#fff1f2" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/><text x="1654" y="73" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#be123c">F</text>
+<text x="1670.00" y="72.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">fallback</text>
+<circle cx="1734" cy="69" r="11" fill="#e11d48" stroke="#be123c" stroke-width="1.5"/><text x="1734" y="73" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#ffffff">G</text>
+<text x="1750.00" y="72.00" font-family="DejaVu Sans, sans-serif" font-size="10.80" font-weight="normal" fill="#475569" xml:space="preserve">gate</text>
+<rect x="50" y="150" width="540" height="235" rx="12" fill="#f0fdf4" stroke="#86efac" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="72.00" y="181.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#14532d" xml:space="preserve">Local model stack</text>
+<circle cx="78" cy="208" r="3.2" fill="#22a06b"/>
+<text x="90.00" y="212.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">ASR · faster-whisper </text>
+<text x="217.38" y="212.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">large-v3-turbo</text>
+<circle cx="78" cy="235" r="3.2" fill="#22a06b"/>
+<text x="90.00" y="239.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">LLM · Ollama </text>
+<text x="173.19" y="239.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qwen2.5:7b-instruct</text>
+<circle cx="78" cy="262" r="3.2" fill="#22a06b"/>
+<text x="90.00" y="266.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">TTS · Kokoro-82M ONNX</text>
+<circle cx="78" cy="289" r="3.2" fill="#22a06b"/>
+<text x="90.00" y="293.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Retrieval · BM25 (in-process)</text>
+<circle cx="78" cy="316" r="3.2" fill="#22a06b"/>
+<text x="90.00" y="320.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">ASR device </text>
+<text x="162.69" y="320.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">auto</text>
+<text x="189.79" y="320.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> → CUDA, retry CPU</text>
+<text x="72.00" y="367.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve">all inference local · no cloud APIs</text>
+<rect x="50" y="415" width="540" height="245" rx="12" fill="#fff7ed" stroke="#fdba74" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="72.00" y="446.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#7c2d12" xml:space="preserve">Prompt contracts</text>
+<circle cx="78" cy="473" r="3.2" fill="#f59e0b"/>
+<text x="90.00" y="477.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">extract_notes.v1</text>
+<text x="198.38" y="477.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — map: facts + quotes</text>
+<circle cx="78" cy="500" r="3.2" fill="#f59e0b"/>
+<text x="90.00" y="504.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">minutes.v1</text>
+<text x="157.73" y="504.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — reduce: prose + structure</text>
+<circle cx="78" cy="527" r="3.2" fill="#f59e0b"/>
+<text x="90.00" y="531.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qa_grounded.v1</text>
+<text x="184.83" y="531.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — cited Q&amp;A</text>
+<circle cx="78" cy="554" r="3.2" fill="#f59e0b"/>
+<text x="90.00" y="558.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">tts_brief.v1</text>
+<text x="171.28" y="558.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — spoken summary</text>
+<circle cx="78" cy="581" r="3.2" fill="#f59e0b"/>
+<text x="90.00" y="585.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">JSON schemas in </text>
+<text x="197.29" y="585.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">schemas/</text>
+<text x="72.00" y="642.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve">versioned in </text>
+<text x="143.07" y="642.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">prompts/</text>
+<text x="191.22" y="642.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve"> · rendered by </text>
+<text x="272.01" y="642.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">PromptStore</text>
+<rect x="50" y="690" width="540" height="285" rx="12" fill="#fff1f2" stroke="#fda4af" stroke-width="1.8" stroke-dasharray="6 4" filter="url(#shadow)"/>
+<text x="72.00" y="721.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#881337" xml:space="preserve">Deterministic fallback</text>
+<circle cx="78" cy="748" r="3.2" fill="#be123c"/>
+<text x="90.00" y="752.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">fallback.extract_notes()</text>
+<circle cx="78" cy="775" r="3.2" fill="#be123c"/>
+<text x="90.00" y="779.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">fallback.make_minutes()</text>
+<circle cx="78" cy="802" r="3.2" fill="#be123c"/>
+<text x="90.00" y="806.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">fallback.make_brief()</text>
+<circle cx="78" cy="829" r="3.2" fill="#be123c"/>
+<text x="90.00" y="833.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">fallback.answer_from_segments()</text>
+<circle cx="78" cy="856" r="3.2" fill="#be123c"/>
+<text x="90.00" y="860.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">triggers: no Ollama · invalid JSON · schema fail</text>
+<circle cx="78" cy="883" r="3.2" fill="#be123c"/>
+<text x="90.00" y="887.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">warnings surface in CLI / UI</text>
+<text x="72.00" y="957.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve">used when the model path cannot produce valid evidence</text>
+<rect x="50" y="1005" width="540" height="170" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="72.00" y="1036.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#334155" xml:space="preserve">Configuration</text>
+<circle cx="78" cy="1063" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1067.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">Config.load()</text>
+<text x="178.05" y="1067.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — TOML + </text>
+<text x="250.67" y="1067.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">KATIB_*</text>
+<text x="298.08" y="1067.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> env</text>
+<circle cx="78" cy="1088" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1092.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">paths · model names · chunk sizes · device</text>
+<circle cx="78" cy="1113" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1117.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">local weights under </text>
+<text x="213.79" y="1117.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">data/models/</text>
+<circle cx="78" cy="1138" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1142.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">SQLite index at </text>
+<text x="187.50" y="1142.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">data/katib.db</text>
+<rect x="50" y="1205" width="540" height="345" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="72.00" y="1236.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#334155" xml:space="preserve">Meeting artifacts</text>
+<circle cx="78" cy="1263" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1267.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">transcript.json</text>
+<circle cx="78" cy="1293" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1297.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">notes.json</text>
+<circle cx="78" cy="1323" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1327.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">minutes.md</text>
+<circle cx="78" cy="1353" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1357.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">minutes.json</text>
+<circle cx="78" cy="1383" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1387.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">brief.txt</text>
+<text x="152.30" y="1387.00" font-family="DejaVu Sans, sans-serif" font-size="12.60" font-weight="normal" fill="#334155" xml:space="preserve"> / </text>
+<text x="164.45" y="1387.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">brief.wav</text>
+<circle cx="78" cy="1413" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1417.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">meta.json</text>
+<text x="152.30" y="1417.00" font-family="DejaVu Sans, sans-serif" font-size="12.60" font-weight="normal" fill="#334155" xml:space="preserve"> (+ </text>
+<text x="175.59" y="1417.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">audio.wav</text>
+<text x="237.89" y="1417.00" font-family="DejaVu Sans, sans-serif" font-size="12.60" font-weight="normal" fill="#334155" xml:space="preserve">)</text>
+<circle cx="78" cy="1443" r="3.2" fill="#64748b"/>
+<text x="90.00" y="1447.00" font-family="DejaVu Sans Mono, monospace" font-size="11.59" font-weight="normal" fill="#0f172a" xml:space="preserve">answer.wav</text>
+<text x="159.22" y="1447.00" font-family="DejaVu Sans, sans-serif" font-size="12.60" font-weight="normal" fill="#334155" xml:space="preserve"> — spoken Q&amp;A</text>
+<text x="72.00" y="1532.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve">one folder per meeting · </text>
+<text x="209.24" y="1532.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">data/meetings/&lt;id&gt;/</text>
+<rect x="620" y="145" width="520" height="1425" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.4"/>
+<text x="670.00" y="173.00" font-family="DejaVu Sans, sans-serif" font-size="11.20" font-weight="bold" fill="#64748b" xml:space="preserve">WRITE PATH · PROCESS A MEETING</text>
+<rect x="670" y="180" width="420" height="78" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="206.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#334155" xml:space="preserve">Audio input</text>
+<text x="690.00" y="227.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">file upload · browser microphone</text>
+<text x="690.00" y="244.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">katib process &lt;audio&gt;</text>
+<line x1="880.0" y1="258" x2="880.0" y2="268" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="276" width="420" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="302.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#1e3a8a" xml:space="preserve">CLI  +  Gradio UI</text>
+<text x="690.00" y="323.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">katib process / demo / transcribe / ask</text>
+<text x="690.00" y="340.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Process · Ask · Demo tabs</text>
+<line x1="880.0" y1="354" x2="880.0" y2="364" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="372" width="420" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="398.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">Pipeline.process_audio()</text>
+<text x="690.00" y="419.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">orchestrates the write path · progress callbacks</text>
+<text x="690.00" y="436.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">demo --fast</text>
+<text x="764.51" y="436.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> can skip ASR</text>
+<line x1="880.0" y1="450" x2="880.0" y2="460" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="468" width="420" height="78" rx="12" fill="#e9f8ef" stroke="#22a06b" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="494.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">WhisperASR.transcribe()</text>
+<text x="690.00" y="515.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">faster-whisper </text>
+<text x="781.03" y="515.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">large-v3-turbo</text>
+<text x="875.86" y="515.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> · VAD · beam search</text>
+<text x="690.00" y="532.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">glossary prompt · CUDA→CPU retry</text>
+<line x1="880.0" y1="546" x2="880.0" y2="556" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="564" width="420" height="78" rx="12" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="590.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">transcript.json</text>
+<text x="690.00" y="611.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">segments: </text>
+<text x="758.14" y="611.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">t_start</text>
+<text x="805.55" y="611.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">, </text>
+<text x="813.34" y="611.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">t_end</text>
+<text x="847.21" y="611.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">, </text>
+<text x="855.00" y="611.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">text</text>
+<text x="690.00" y="628.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">speaker: null</text>
+<text x="778.05" y="628.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — no diarization</text>
+<line x1="880.0" y1="642" x2="880.0" y2="652" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="660" width="420" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="686.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">chunk_transcript()</text>
+<text x="690.00" y="707.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">time + character limits · one-segment overlap</text>
+<text x="690.00" y="724.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">timestamped chunks: </text>
+<text x="826.82" y="724.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">[mm:ss] text</text>
+<line x1="880.0" y1="738" x2="880.0" y2="748" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="756" width="420" height="78" rx="12" fill="#fff4e6" stroke="#f59e0b" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="782.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#7c2d12" xml:space="preserve">LLM: per-chunk extraction</text>
+<text x="690.00" y="803.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">extract_notes.v1</text>
+<text x="798.38" y="803.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> → </text>
+<text x="816.43" y="803.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">notes.schema.json</text>
+<text x="690.00" y="820.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Ollama </text>
+<text x="737.29" y="820.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qwen2.5:7b-instruct</text>
+<text x="865.98" y="820.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> · temp 0.1</text>
+<circle cx="1070" cy="776" r="11" fill="#fff1f2" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/><text x="1070" y="780" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#be123c">F</text>
+<line x1="880.0" y1="834" x2="880.0" y2="844" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="852" width="420" height="78" rx="12" fill="#fdeef1" stroke="#e11d48" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="878.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">ground_notes()</text>
+<text x="690.00" y="899.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">locate_quote()</text>
+<text x="784.83" y="899.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> verifies every evidence quote</text>
+<text x="690.00" y="916.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">drop unsupported · fix timestamps · owner check</text>
+<circle cx="1070" cy="872" r="11" fill="#e11d48" stroke="#be123c" stroke-width="1.5"/><text x="1070" y="876" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#ffffff">G</text>
+<line x1="880.0" y1="930" x2="880.0" y2="940" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="948" width="420" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="974.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">merge_chunk_notes()</text>
+<text x="690.00" y="995.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">dedupe exact / 80-char / fuzzy ≥0.92</text>
+<text x="690.00" y="1012.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">sort by time · resolve due dates vs meeting date</text>
+<line x1="880.0" y1="1026" x2="880.0" y2="1036" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="1044" width="420" height="78" rx="12" fill="#fff4e6" stroke="#f59e0b" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="1070.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#7c2d12" xml:space="preserve">LLM: minutes</text>
+<text x="690.00" y="1091.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">verified notes + metadata → </text>
+<text x="869.62" y="1091.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">minutes.schema.json</text>
+<text x="690.00" y="1108.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Ollama </text>
+<text x="737.29" y="1108.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qwen2.5:7b-instruct</text>
+<text x="865.98" y="1108.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> · temp 0.2</text>
+<circle cx="1070" cy="1064" r="11" fill="#fff1f2" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/><text x="1070" y="1068" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#be123c">F</text>
+<line x1="880.0" y1="1122" x2="880.0" y2="1132" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="1140" width="420" height="78" rx="12" fill="#fdeef1" stroke="#e11d48" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="1166.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">ground_minutes()</text>
+<text x="824.88" y="1166.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#881337" xml:space="preserve"> + schema</text>
+<text x="690.00" y="1187.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">re-check evidence · </text>
+<text x="813.70" y="1187.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">jsonschema</text>
+<text x="881.43" y="1187.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> validation</text>
+<text x="690.00" y="1204.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">one repair retry · fallback if still invalid</text>
+<circle cx="1070" cy="1160" r="11" fill="#e11d48" stroke="#be123c" stroke-width="1.5"/><text x="1070" y="1164" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#ffffff">G</text>
+<line x1="880.0" y1="1218" x2="880.0" y2="1228" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="1236" width="420" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="1262.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">minutes_to_markdown()</text>
+<text x="690.00" y="1283.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">deterministic Markdown → </text>
+<text x="855.52" y="1283.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">minutes.md</text>
+<text x="923.25" y="1283.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> + JSON</text>
+<text x="690.00" y="1300.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">notes.json</text>
+<text x="757.73" y="1300.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> written alongside</text>
+<line x1="880.0" y1="1314" x2="880.0" y2="1324" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="1332" width="420" height="78" rx="12" fill="#f5edff" stroke="#8b5cf6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="1358.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#4c1d95" xml:space="preserve">Brief + speech</text>
+<text x="690.00" y="1379.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">_make_brief()</text>
+<text x="778.05" y="1379.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> → </text>
+<text x="796.11" y="1379.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">KokoroTTS.synthesize()</text>
+<text x="690.00" y="1396.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">clean text · ≤200 words · 24 kHz </text>
+<text x="894.53" y="1396.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">brief.wav</text>
+<circle cx="1070" cy="1352" r="11" fill="#fff1f2" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/><text x="1070" y="1356" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#be123c">F</text>
+<line x1="880.0" y1="1410" x2="880.0" y2="1420" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="670" y="1428" width="420" height="78" rx="12" fill="#e6f7f8" stroke="#0f8b8d" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="690.00" y="1454.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">Store.save()</text>
+<text x="690.00" y="1475.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">SQLite index + meeting folder + warnings</text>
+<text x="690.00" y="1492.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">returns </text>
+<text x="737.73" y="1492.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">MeetingResult</text>
+<text x="825.79" y="1492.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> to CLI / UI</text>
+<rect x="1180" y="150" width="620" height="330" rx="16" fill="#fff1f2" stroke="#f9a8d4" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1204.00" y="182.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#831843" xml:space="preserve">Trust contract</text>
+<circle cx="1214" cy="208" r="11" fill="#ffffff" stroke="#db2777" stroke-width="1.2"/>
+<text x="1214" y="212" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="9" font-weight="bold" fill="#be185d">01</text>
+<text x="1234.00" y="212.00" font-family="DejaVu Sans, sans-serif" font-size="12.80" font-weight="bold" fill="#831843" xml:space="preserve">No quote → no claim.</text>
+<text x="1234.00" y="230.00" font-family="DejaVu Sans, sans-serif" font-size="11.40" font-weight="normal" fill="#475569" xml:space="preserve">Every decision/action must locate in the transcript.</text>
+<circle cx="1214" cy="270" r="11" fill="#ffffff" stroke="#db2777" stroke-width="1.2"/>
+<text x="1214" y="274" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="9" font-weight="bold" fill="#be185d">02</text>
+<text x="1234.00" y="274.00" font-family="DejaVu Sans, sans-serif" font-size="12.80" font-weight="bold" fill="#831843" xml:space="preserve">Schema first, prose second.</text>
+<text x="1234.00" y="292.00" font-family="DejaVu Sans, sans-serif" font-size="11.40" font-weight="normal" fill="#475569" xml:space="preserve">The LLM proposes JSON; Python grounds, validates, renders.</text>
+<circle cx="1214" cy="332" r="11" fill="#ffffff" stroke="#db2777" stroke-width="1.2"/>
+<text x="1214" y="336" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="9" font-weight="bold" fill="#be185d">03</text>
+<text x="1234.00" y="336.00" font-family="DejaVu Sans, sans-serif" font-size="12.80" font-weight="bold" fill="#831843" xml:space="preserve">No diarization → no invented owners.</text>
+<text x="1234.00" y="354.00" font-family="DejaVu Sans, sans-serif" font-size="11.40" font-weight="normal" fill="#475569" xml:space="preserve">Only names explicitly present in the transcript survive.</text>
+<circle cx="1214" cy="394" r="11" fill="#ffffff" stroke="#db2777" stroke-width="1.2"/>
+<text x="1214" y="398" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="9" font-weight="bold" fill="#be185d">04</text>
+<text x="1234.00" y="398.00" font-family="DejaVu Sans, sans-serif" font-size="12.80" font-weight="bold" fill="#831843" xml:space="preserve">Failure is explicit.</text>
+<text x="1234.00" y="416.00" font-family="DejaVu Sans, sans-serif" font-size="11.40" font-weight="normal" fill="#475569" xml:space="preserve">Fallbacks run with warnings recorded in </text>
+<text x="1465.59" y="416.00" font-family="DejaVu Sans Mono, monospace" font-size="10.49" font-weight="normal" fill="#0f172a" xml:space="preserve">meta.json</text>
+<text x="1522.48" y="416.00" font-family="DejaVu Sans, sans-serif" font-size="11.40" font-weight="normal" fill="#475569" xml:space="preserve">.</text>
+<rect x="1150" y="520" width="660" height="715" rx="18" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.4"/>
+<text x="1200.00" y="548.00" font-family="DejaVu Sans, sans-serif" font-size="11.20" font-weight="bold" fill="#64748b" xml:space="preserve">READ PATH · GROUNDED Q&amp;A</text>
+<rect x="1200" y="560" width="560" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="586.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">ask(meeting_id, question)</text>
+<text x="1220.00" y="607.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">loads transcript + minutes via </text>
+<text x="1409.30" y="607.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">Store.get()</text>
+<text x="1220.00" y="624.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">optional </text>
+<text x="1273.55" y="624.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">speak=True</text>
+<line x1="1480.0" y1="638" x2="1480.0" y2="645" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1200" y="653" width="560" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="679.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">retrieve()</text>
+<text x="1220.00" y="700.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">BM25 over transcript segments · top 6</text>
+<text x="1220.00" y="717.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">±1 neighbor windows · merge overlaps</text>
+<line x1="1480.0" y1="731" x2="1480.0" y2="738" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1200" y="746" width="560" height="78" rx="12" fill="#fff4e6" stroke="#f59e0b" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="772.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#7c2d12" xml:space="preserve">Grounded Q&amp;A prompt</text>
+<text x="1220.00" y="793.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qa_grounded.v1</text>
+<text x="1314.83" y="793.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> · passages with timestamps</text>
+<text x="1220.00" y="810.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">answer only from retrieved evidence</text>
+<line x1="1480.0" y1="824" x2="1480.0" y2="831" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1200" y="839" width="560" height="78" rx="12" fill="#fff4e6" stroke="#f59e0b" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="865.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#7c2d12" xml:space="preserve">LLM: Q&amp;A</text>
+<text x="1220.00" y="886.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Ollama </text>
+<text x="1267.29" y="886.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">qwen2.5:7b-instruct</text>
+<text x="1220.00" y="903.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">schema order: </text>
+<text x="1312.23" y="903.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">answer</text>
+<text x="1352.87" y="903.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> → </text>
+<text x="1370.92" y="903.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">citations</text>
+<text x="1431.88" y="903.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> → </text>
+<text x="1449.94" y="903.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">found</text>
+<line x1="1480.0" y1="917" x2="1480.0" y2="924" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1200" y="932" width="560" height="78" rx="12" fill="#fdeef1" stroke="#e11d48" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="958.00" font-family="DejaVu Sans Mono, monospace" font-size="13.98" font-weight="bold" fill="#0f172a" xml:space="preserve">_normalize_qa()</text>
+<text x="1220.00" y="979.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">each citation must </text>
+<text x="1338.03" y="979.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">locate_quote()</text>
+<text x="1220.00" y="996.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">drop invalid · no citation → fallback/refusal</text>
+<circle cx="1740" cy="952" r="11" fill="#fff1f2" stroke="#be123c" stroke-width="1.5" stroke-dasharray="3 2"/><text x="1740" y="956" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#be123c">F</text>
+<circle cx="1712" cy="952" r="11" fill="#e11d48" stroke="#be123c" stroke-width="1.5"/><text x="1712" y="956" text-anchor="middle" font-family="DejaVu Sans, sans-serif" font-size="11" font-weight="bold" fill="#ffffff">G</text>
+<line x1="1480.0" y1="1010" x2="1480.0" y2="1017" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1200" y="1025" width="560" height="78" rx="12" fill="#eaf2ff" stroke="#3b82f6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="1051.00" font-family="DejaVu Sans, sans-serif" font-size="15.20" font-weight="bold" fill="#1e3a8a" xml:space="preserve">Answer / refusal</text>
+<text x="1220.00" y="1072.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">{found, answer, citations, audio_path}</text>
+<text x="1220.00" y="1089.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">refusal if the meeting does not contain it</text>
+<rect x="1200" y="1118" width="560" height="64" rx="12" fill="#f5edff" stroke="#8b5cf6" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1220.00" y="1144.00" font-family="DejaVu Sans, sans-serif" font-size="14.20" font-weight="bold" fill="#4c1d95" xml:space="preserve">Optional speech</text>
+<text x="1220.00" y="1165.00" font-family="DejaVu Sans Mono, monospace" font-size="10.86" font-weight="normal" fill="#0f172a" xml:space="preserve">answer.wav</text>
+<text x="1284.73" y="1165.00" font-family="DejaVu Sans, sans-serif" font-size="11.80" font-weight="normal" fill="#334155" xml:space="preserve"> via KokoroTTS</text>
+<line x1="1480.0" y1="1103" x2="1480.0" y2="1110" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<line x1="1090" y1="603.0" x2="1192" y2="601.0" stroke="#64748b" stroke-width="2" marker-end="url(#arrowhead)"/>
+<rect x="1180" y="1265" width="620" height="285" rx="12" fill="#e6f7f8" stroke="#67e8f9" stroke-width="1.8" filter="url(#shadow)"/>
+<text x="1202.00" y="1296.00" font-family="DejaVu Sans, sans-serif" font-size="15.00" font-weight="bold" fill="#134e4a" xml:space="preserve">SQLite + meeting store</text>
+<circle cx="1208" cy="1323" r="3.2" fill="#0f8b8d"/>
+<text x="1220.00" y="1327.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">Store.save()</text>
+<text x="1301.28" y="1327.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> / </text>
+<text x="1313.20" y="1327.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">Store.get()</text>
+<circle cx="1208" cy="1351" r="3.2" fill="#0f8b8d"/>
+<text x="1220.00" y="1355.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">data/katib.db</text>
+<text x="1308.05" y="1355.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — metadata + JSON blobs</text>
+<circle cx="1208" cy="1379" r="3.2" fill="#0f8b8d"/>
+<text x="1220.00" y="1383.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">meeting folder — artifacts + </text>
+<text x="1398.79" y="1383.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">meta.json</text>
+<circle cx="1208" cy="1407" r="3.2" fill="#0f8b8d"/>
+<text x="1220.00" y="1411.00" font-family="DejaVu Sans Mono, monospace" font-size="11.22" font-weight="normal" fill="#0f172a" xml:space="preserve">meta.json</text>
+<text x="1280.96" y="1411.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve"> — warnings + model names</text>
+<circle cx="1208" cy="1435" r="3.2" fill="#0f8b8d"/>
+<text x="1220.00" y="1439.00" font-family="DejaVu Sans, sans-serif" font-size="12.20" font-weight="normal" fill="#334155" xml:space="preserve">Q&amp;A is a read path over stored meetings</text>
+<text x="1202.00" y="1532.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#64748b" xml:space="preserve">survives restarts · no server or cloud dependency</text>
+<path d="M 1092 1467 L 1155 1467 L 1155 1395 L 1172 1395" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrowhead)"/>
+<text x="50.00" y="1578.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#94a3b8" xml:space="preserve">Katib · local meeting secretary · diagram reflects the implementation in </text>
+<text x="448.29" y="1578.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">src/katib/</text>
+<text x="508.48" y="1578.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#94a3b8" xml:space="preserve">, </text>
+<text x="515.48" y="1578.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">prompts/</text>
+<text x="563.63" y="1578.00" font-family="DejaVu Sans, sans-serif" font-size="11.00" font-weight="normal" fill="#94a3b8" xml:space="preserve">, and </text>
+<text x="594.82" y="1578.00" font-family="DejaVu Sans Mono, monospace" font-size="10.12" font-weight="normal" fill="#0f172a" xml:space="preserve">schemas/</text>
+</svg>

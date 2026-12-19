@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://katib.local/schemas/transcript.schema.json",
+  "title": "Katib transcript",
+  "description": "Timestamped transcript. Version 1 files (no schema_version, no lang) remain valid.",
+  "type": "object",
+  "required": ["segments"],
+  "properties": {
+    "schema_version": {"type": "integer", "minimum": 1},
+    "meeting_id": {"type": "string"},
+    "language": {"type": ["string", "null"], "description": "Dominant spoken language (ISO code; aeb = Tunisian Arabic)."},
+    "languages": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
+    "duration_s": {"type": ["number", "null"], "minimum": 0},
+    "model": {"type": ["string", "null"]},
+    "device": {"type": ["string", "null"]},
+    "started_at": {"type": ["string", "null"]},
+    "segments": {"type": "array", "items": {"$ref": "#/$defs/segment"}}
+  },
+  "$defs": {
+    "segment": {
+      "type": "object",
+      "required": ["id", "t_start", "t_end", "text"],
+      "properties": {
+        "id": {"type": "integer", "minimum": 0},
+        "t_start": {"type": "number", "minimum": 0},
+        "t_end": {"type": "number", "minimum": 0},
+        "text": {"type": "string"},
+        "speaker": {"type": ["string", "null"]},
+        "speaker_id": {"type": ["string", "null"]},
+        "lang": {"type": ["string", "null"]},
+        "lang_prob": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+        "words": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["w", "s", "e"],
+            "properties": {"w": {"type": "string"}, "s": {"type": "number"}, "e": {"type": "number"}, "p": {"type": "number"}}
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# Python / tools
+.venv/
+.tools/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+# Web
+web/node_modules/
+# Local data: meetings, models, database (never committed)
+data/
+config.toml
+# Real-meeting annotations stay on this machine
+eval/private/
+eval/results/
+.venv-*/
+bench/
+# Review sheets contain transcripts (some private): they stay on this computer
+eval/review/
+# Backups made before each update, and test recordings at the top level
+.backup/
+/*.wav

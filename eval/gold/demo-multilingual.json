@@ -1,0 +1,165 @@
+{
+  "name": "demo-multilingual",
+  "title": "Démo — bureau du club (en/fr/darija)",
+  "transcript": "eval/gold/transcripts/demo-multilingual.json",
+  "meeting_date": "2026-11-09",
+  "annotator": "Claude (reconstruction 2026-12-19) d'après la transcription ; à faire vérifier par un humain",
+  "note": "Transcription de référence de la démo (locuteurs connus).",
+  "participants": [
+    "Amina",
+    "Sami"
+  ],
+  "aliases": {
+    "Nour": [
+      "Nur"
+    ]
+  },
+  "decisions": [
+    {
+      "id": "D1",
+      "segment_ids": [
+        2,
+        3
+      ],
+      "keywords": [
+        "december",
+        "workshop"
+      ],
+      "note": "atelier déplacé au 5 décembre (proposition + accord)"
+    },
+    {
+      "id": "D2",
+      "segment_ids": [
+        9,
+        10
+      ],
+      "keywords": [
+        "catering",
+        "300",
+        "dinars"
+      ],
+      "note": "traiteur plafonné à 300 dinars (proposition + accord)"
+    },
+    {
+      "id": "D3",
+      "segment_ids": [
+        15,
+        16
+      ],
+      "keywords": [
+        "wednesday",
+        "meet"
+      ],
+      "kinds": [
+        "decision",
+        "action"
+      ],
+      "optional": true,
+      "note": "prochaine réunion mercredi 18 h (accepté) ; décision ou action selon le modèle"
+    }
+  ],
+  "actions": [
+    {
+      "id": "A1",
+      "segment_ids": [
+        4,
+        5
+      ],
+      "keywords": [
+        "venue",
+        "book"
+      ],
+      "owner": "Sami",
+      "due": "2026-11-20",
+      "note": "Sami réserve la salle (demande + acceptation)"
+    },
+    {
+      "id": "A2",
+      "segment_ids": [
+        6,
+        7
+      ],
+      "keywords": [
+        "announcement",
+        "draft"
+      ],
+      "owner": "Nour",
+      "recipient": "Amina",
+      "due": "2026-11-28",
+      "note": "Nour rédige l'annonce et l'envoie à la personne qui parle"
+    },
+    {
+      "id": "A3",
+      "segment_ids": [
+        11
+      ],
+      "keywords": [
+        "av",
+        "equipment"
+      ],
+      "owner": "Sami",
+      "due": "2026-11-22",
+      "note": "« I'll confirm the AV equipment » : propriétaire = la personne qui parle"
+    },
+    {
+      "id": "A4",
+      "segment_ids": [
+        12
+      ],
+      "keywords": [
+        "treasurer",
+        "balance"
+      ],
+      "owner": "Amina",
+      "due": "2026-11-10",
+      "note": "« I'll ask the treasurer » : le trésorier n'est PAS le propriétaire"
+    },
+    {
+      "id": "A5",
+      "segment_ids": [
+        7
+      ],
+      "keywords": [
+        "tell"
+      ],
+      "optional": true,
+      "note": "« I'll tell Nour » : petit engagement, facultatif"
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "segment_ids": [
+        13,
+        14
+      ],
+      "keywords": [
+        "backup"
+      ],
+      "note": "date de repli non décidée"
+    },
+    {
+      "id": "Q2",
+      "segment_ids": [
+        8
+      ],
+      "keywords": [
+        "catering",
+        "menu",
+        "quote"
+      ],
+      "optional": true,
+      "note": "devis traiteur flou (réglé ensuite par le plafond)"
+    }
+  ],
+  "forbidden": [
+    {
+      "field": "owner",
+      "value": "treasurer"
+    },
+    {
+      "field": "recipient",
+      "value": "treasurer"
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "meeting_id": "demo-club-board",
+  "title": "Club Board — Workshop Planning",
+  "language": "auto",
+  "duration_s": 79.44,
+  "segments": [
+    {
+      "id": 0,
+      "t_start": 0.0,
+      "t_end": 3.22,
+      "text": "Good evening everyone. Let's start with the workshop planning.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 1,
+      "t_start": 3.57,
+      "t_end": 9.8,
+      "text": "Bonjour à tous. La première question est la date. Je pensais au vingt-deux novembre.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 2,
+      "t_start": 10.15,
+      "t_end": 15.76,
+      "text": "That's too close lyoum. The venue needs more notice. Let's move the workshop to December fifth.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 3,
+      "t_start": 16.11,
+      "t_end": 21.27,
+      "text": "Okay, I agree. December fifth works. In sha Allah the venue confirms.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 4,
+      "t_start": 21.62,
+      "t_end": 25.34,
+      "text": "Sami, can you book the venue by November twentieth? C'est urgent.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 5,
+      "t_start": 25.69,
+      "t_end": 30.93,
+      "text": "Yes, I'll book the venue by November twentieth. Bch n3awedhom.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 6,
+      "t_start": 31.28,
+      "t_end": 36.25,
+      "text": "Nour will draft the announcement and send it to me by November twenty-eighth. Mersi Nour.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 7,
+      "t_start": 36.6,
+      "t_end": 40.55,
+      "text": "I'll tell Nour. She can send the draft by November twenty-eighth.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 8,
+      "t_start": 40.9,
+      "t_end": 46.06,
+      "text": "Now the budget. The catering quote is still unclear, on sait pas si le menu fits.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 9,
+      "t_start": 46.41,
+      "t_end": 50.38,
+      "text": "Let's cap catering at three hundred dinars. C'est le maximum.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 10,
+      "t_start": 50.73,
+      "t_end": 54.02,
+      "text": "Agreed. Three hundred dinars maximum. BarakAllah.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 11,
+      "t_start": 54.37,
+      "t_end": 58.42,
+      "text": "I'll confirm the AV equipment by November twenty-second.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 12,
+      "t_start": 58.77,
+      "t_end": 61.93,
+      "text": "Good. I'll ask the treasurer for the exact balance tomorrow.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 13,
+      "t_start": 62.28,
+      "t_end": 66.65,
+      "text": "One more thing. Do we have a backup date if the venue is unavailable?",
+      "speaker": "Sami"
+    },
+    {
+      "id": 14,
+      "t_start": 67.0,
+      "t_end": 70.93,
+      "text": "Not yet. We still need to decide on a backup date. Maandich idée.",
+      "speaker": "Amina"
+    },
+    {
+      "id": 15,
+      "t_start": 71.28,
+      "t_end": 75.5,
+      "text": "Okay. Let's meet again next Wednesday at six to review everything.",
+      "speaker": "Sami"
+    },
+    {
+      "id": 16,
+      "t_start": 75.85,
+      "t_end": 79.09,
+      "text": "Works for me. À la semaine prochaine. Thanks everyone.",
+      "speaker": "Amina"
+    }
+  ]
+}

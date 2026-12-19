@@ -1,0 +1,127 @@
+{
+ "schema_version": 2,
+ "meeting_id": "legacy-en-asr",
+ "source": "data/meetings/20261109-064245-club-board-workshop-planning/transcript.json",
+ "duration_s": 67.893375,
+ "segments": [
+  {
+   "id": 0,
+   "t_start": 0.0,
+   "t_end": 3.5,
+   "text": "Good evening, everyone. Let's start with the workshop planning.",
+   "speaker": null
+  },
+  {
+   "id": 1,
+   "t_start": 3.5,
+   "t_end": 8.5,
+   "text": "Sure, the first question is the date. I was thinking November 22nd.",
+   "speaker": null
+  },
+  {
+   "id": 2,
+   "t_start": 8.5,
+   "t_end": 14.0,
+   "text": "That's too close. The venue needs more notice. Let's move the workshop to December 5th.",
+   "speaker": null
+  },
+  {
+   "id": 3,
+   "t_start": 14.0,
+   "t_end": 17.0,
+   "text": "Okay, I agree. December 5th works.",
+   "speaker": null
+  },
+  {
+   "id": 4,
+   "t_start": 17.0,
+   "t_end": 20.5,
+   "text": "Great, Sami. Can you book the venue by November 20th?",
+   "speaker": null
+  },
+  {
+   "id": 5,
+   "t_start": 20.5,
+   "t_end": 24.0,
+   "text": "Yes, I'll book the venue by November 20th.",
+   "speaker": null
+  },
+  {
+   "id": 6,
+   "t_start": 24.0,
+   "t_end": 29.5,
+   "text": "We also need the announcement. Nour will draft it and send it to me by November 28th.",
+   "speaker": null
+  },
+  {
+   "id": 7,
+   "t_start": 29.5,
+   "t_end": 33.76,
+   "text": "I'll tell Nur. She can send the draft by November 28th.",
+   "speaker": null
+  },
+  {
+   "id": 8,
+   "t_start": 34.16,
+   "t_end": 39.42,
+   "text": "Now the budget. The catering quote is still unclear, and we don't know if the full menu fits.",
+   "speaker": null
+  },
+  {
+   "id": 9,
+   "t_start": 40.04,
+   "t_end": 42.3,
+   "text": "Let's cap catering at 300 dinars.",
+   "speaker": null
+  },
+  {
+   "id": 10,
+   "t_start": 42.88,
+   "t_end": 44.9,
+   "text": "Agreed. 300 dinars maximum.",
+   "speaker": null
+  },
+  {
+   "id": 11,
+   "t_start": 45.58,
+   "t_end": 49.56,
+   "text": "I'll confirm the AV equipment by November 22nd.",
+   "speaker": null
+  },
+  {
+   "id": 12,
+   "t_start": 49.92,
+   "t_end": 52.88,
+   "text": "Good. I'll ask the treasurer for the exact balance tomorrow.",
+   "speaker": null
+  },
+  {
+   "id": 13,
+   "t_start": 53.52,
+   "t_end": 57.64,
+   "text": "One more thing. Do we have a backup date if the venue is unavailable?",
+   "speaker": null
+  },
+  {
+   "id": 14,
+   "t_start": 58.24,
+   "t_end": 60.96,
+   "text": "Not yet. We still need to decide on a backup date.",
+   "speaker": null
+  },
+  {
+   "id": 15,
+   "t_start": 61.54,
+   "t_end": 65.44,
+   "text": "Okay, let's meet again next Wednesday at 6 to review everything.",
+   "speaker": null
+  },
+  {
+   "id": 16,
+   "t_start": 66.04,
+   "t_end": 67.64,
+   "text": "Works for me. Thanks, everyone.",
+   "speaker": null
+  }
+ ]
+}

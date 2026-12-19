@@ -1,0 +1,127 @@
+{
+ "schema_version": 2,
+ "meeting_id": "club-metting-voices",
+ "source": "data/meetings/20261123-085805-club-metting/transcript.json",
+ "duration_s": 79.093375,
+ "segments": [
+  {
+   "id": 0,
+   "t_start": 0.0,
+   "t_end": 3.02,
+   "text": "Good evening, everyone. Let's start with the workshop planning.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 1,
+   "t_start": 3.64,
+   "t_end": 9.62,
+   "text": "Bonjour à tous. La première question est la date. G-Pen size au vingt du novembre.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 2,
+   "t_start": 10.1,
+   "t_end": 15.74,
+   "text": "That's too close, Laioum. The venue needs more notice. Let's move the workshop to December 5th.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 3,
+   "t_start": 15.92,
+   "t_end": 21.02,
+   "text": "Okay, I agree. December 5th works. In Shah Allah, the venue confirms.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 4,
+   "t_start": 21.7,
+   "t_end": 25.08,
+   "text": "Sami, can you book the venue by November 20th? Say urgent.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 5,
+   "t_start": 25.76,
+   "t_end": 30.82,
+   "text": "Yes, I'll book the venue by November 20th. BCHN3, Audham.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 6,
+   "t_start": 31.36,
+   "t_end": 36.06,
+   "text": "Nur will draft the announcement and send it to me by November 28th. Mercy Nur.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 7,
+   "t_start": 36.62,
+   "t_end": 40.48,
+   "text": "I'll tell Nur. She can send the draft by November 28th.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 8,
+   "t_start": 40.48,
+   "t_end": 45.9,
+   "text": "Now the budget. The catering quote is still unclear. On St. Pass, see the menu fits.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 9,
+   "t_start": 46.54,
+   "t_end": 50.12,
+   "text": "Let's cap catering at 300 dinars. Say the maximum.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 10,
+   "t_start": 50.78,
+   "t_end": 53.9,
+   "text": "Agreed, 300 dinars maximum. Barak Alla.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 11,
+   "t_start": 53.9,
+   "t_end": 58.4,
+   "text": "I'll confirm the AV equipment. By November 22nd.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 12,
+   "t_start": 58.4,
+   "t_end": 61.9,
+   "text": "Good. I'll ask the treasurer for the exact balance tomorrow.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 13,
+   "t_start": 61.9,
+   "t_end": 66.9,
+   "text": "One more thing. Do we have a backup date if the venue is unavailable?",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 14,
+   "t_start": 66.9,
+   "t_end": 70.9,
+   "text": "Not yet. We still need to decide on a backup date. Mondage ID.",
+   "speaker": "Pers A"
+  },
+  {
+   "id": 15,
+   "t_start": 70.9,
+   "t_end": 75.4,
+   "text": "Okay. Let's meet again next Wednesday at 6 to review everything.",
+   "speaker": "Pers B"
+  },
+  {
+   "id": 16,
+   "t_start": 75.4,
+   "t_end": 78.9,
+   "text": "Works for me. Alasemain Prochain. Thanks, everyone.",
+   "speaker": "Pers A"
+  }
+ ]
+}

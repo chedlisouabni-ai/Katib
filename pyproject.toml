@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "katib"
+version = "2.0.0"
+description = "Local, voice-first meeting secretary: transcript, evidence-linked minutes, spoken brief, grounded Q&A."
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+license = { text = "Proprietary" }
+dependencies = [
+  "numpy>=1.26",
+  "soundfile>=0.12",
+  "jsonschema>=4.21",
+  "httpx>=0.27",
+  "imageio-ffmpeg>=0.5",
+  # Speech-to-text. PyAV 19 breaks faster-whisper 1.2.x (metadata_errors); Katib
+  # decodes with ffmpeg itself, but faster-whisper still imports av.
+  "faster-whisper>=1.1,<2",
+  "av<19",
+  # Text-to-speech (CPU, ONNX).
+  "kokoro-onnx>=0.4",
+]
+
+[project.optional-dependencies]
+ui = [
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "python-multipart>=0.0.9",
+]
+export = [
+  "fpdf2>=2.7",
+  "python-docx>=1.1",
+]
+mic = [
+  "sounddevice>=0.4",
+]
+gpu = [
+  # CUDA 12 runtime libraries for CTranslate2, installed in the venv (no sudo).
+  "nvidia-cublas-cu12",
+  "nvidia-cudnn-cu12>=9,<10",
+]
+dev = [
+  "pytest>=8",
+  "fastapi>=0.110",
+  "uvicorn[standard]>=0.29",
+  "python-multipart>=0.0.9",
+  "fpdf2>=2.7",
+  "python-docx>=1.1",
+]
+
+[project.scripts]
+katib = "katib.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/katib"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning"]
