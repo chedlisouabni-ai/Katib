@@ -248,7 +248,8 @@ State on 22 December 2026:
 | Windows 11 PC, RTX 4050 6 GB: installation check | all green |
 | Same PC: copy of a real library of 15 meetings | all 15 open |
 | Automated tests on Windows | 7 failed, then were fixed; **not run again on Windows** |
-| This version with the real Whisper and Qwen: quality and speed | **not measured yet** |
+| This version with the real Whisper and Qwen: speed | one 143-second live recording processed in 67.7 s |
+| This version with the real Whisper and Qwen: quality of the minutes | **not measured yet** |
 
 For reference, the previous version processed a 79-second recording on that PC in 105 s the
 first time, then in 91 to 94 s.
@@ -266,6 +267,7 @@ first time, then in 91 to 94 s.
 
 Details: [test report](TEST_REPORT.md), [measurements](BENCHMARKS.md),
 [known limits](KNOWN_LIMITATIONS.md) and [audit report](FINAL_QA_REPORT.md) (in French).
+A short presentation of the project: [project report](Katib_Project_Report.pdf) (in English).
 
 ---
 
