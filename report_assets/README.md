@@ -5,9 +5,10 @@ both in the parent folder. The PDF is an export of the Word file.
 
 | Folder | Content |
 |---|---|
-| `screenshots/` | Captures of the real Katib interface, cropped but not retouched |
-| `diagrams/` | Workflow, architecture and performance figures (SVG source and PNG) |
+| `screenshots/` | Captures of the real Katib interface, cropped but not retouched. The report uses the first three, in their original colours; `black_and_white/` holds unused greyscale copies |
+| `diagrams/` | Black-and-white figures (SVG source and PNG). The report uses `architecture`; `workflow` and `performance` belong to the long version |
 | `evidence/` | Real Whisper transcript of the synthetic meeting, used for the word error rate |
+| `previous_version/` | The earlier six-page version, in colour, with the edits made by the team |
 | `source/` | Scripts that draw the figures, compute the word error rate and build the Word file |
 
 **About the screenshots.** They show a synthetic 79-second meeting, with no private data. Its

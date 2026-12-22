@@ -2,7 +2,7 @@
 from pathlib import Path
 
 OUT = Path(__file__).resolve().parent.parent / "diagrams"
-NAVY, INK, GREY, LINE, PALE, ACC = "#16305A", "#1E2733", "#5B6675", "#B9C3D1", "#F3F6FA", "#2F6DB5"
+NAVY, INK, GREY, LINE, PALE, ACC = "#000000", "#000000", "#000000", "#000000", "#FFFFFF", "#000000"
 FONT = "Carlito, Calibri, Arial, sans-serif"
 
 
@@ -11,7 +11,7 @@ def text(x, y, s, size=15, fill=INK, weight=400, anchor="middle", extra=""):
 
 
 def box(x, y, w, h, title, lines=(), ai=False):
-    fill, stroke, tc, lc = (NAVY, NAVY, "#fff", "#D5E0EF") if ai else ("#fff", "#8795A8", INK, GREY)
+    fill, stroke, tc, lc = (NAVY, NAVY, "#fff", "#FFFFFF") if ai else ("#fff", "#000000", INK, GREY)
     out = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="7" fill="{fill}" stroke="{stroke}" stroke-width="1.4"/>']
     top = y + h / 2 - (len(lines) * 17) / 2 + 5
     out.append(text(x + w / 2, top, title, 15.5, tc, 700))
@@ -32,14 +32,14 @@ def svg(name, w, h, body):
 
 
 def band(x, y, w, h, label):
-    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="9" fill="{PALE}" stroke="#DCE3EC"/>' + text(x + 14, y + 21, label, 13.5, NAVY, 700, "start")
+    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="9" fill="{PALE}" stroke="#000000"/>' + text(x + 14, y + 21, label, 13.5, NAVY, 700, "start")
 
 
 def architecture():
     b = [f'<rect x="6" y="6" width="1048" height="566" rx="12" fill="none" stroke="{NAVY}" stroke-width="1.6" stroke-dasharray="7 5"/>',
          text(24, 30, "The user’s computer: no network access while a meeting is processed", 14.5, NAVY, 700, "start"),
          f'<rect x="770" y="18" width="16" height="14" rx="3" fill="{NAVY}"/>', text(792, 30, "AI model", 13.5, INK, 400, "start"),
-         '<rect x="866" y="18" width="16" height="14" rx="3" fill="#fff" stroke="#8795A8" stroke-width="1.4"/>', text(888, 30, "Conventional software", 13.5, INK, 400, "start")]
+         '<rect x="866" y="18" width="16" height="14" rx="3" fill="#fff" stroke="#000000" stroke-width="1.4"/>', text(888, 30, "Conventional software", 13.5, INK, 400, "start")]
     b.append(box(24, 42, 1012, 48, "User interface: React and Vite, in the browser", ["record or import   ·   follow progress   ·   review and correct   ·   listen   ·   ask questions   ·   export"]))
     b.append(box(24, 124, 1012, 50, "Application server: FastAPI", ["job queue   ·   live progress   ·   meeting library   ·   exports (Word, PDF, Markdown, text, JSON)"]))
     b.append(arrow((530, 91), (530, 123), both=True))
@@ -89,7 +89,7 @@ def charts():
     rows = [("First run, before", 167.1, 0), ("First run, after", 104.9, 1), ("Third run, before", 129.2, 0), ("Third run, after", 93.9, 1)]
     for i, (l, v, new) in enumerate(rows):
         y = 42 + i * 36 + (10 if i > 1 else 0)
-        b.append(text(134, y + 17, l, 14.5, INK, 400, "end") + f'<rect x="144" y="{y}" width="{v * 1.62:.0f}" height="24" rx="3" fill="{NAVY if new else "#A9B8CC"}"/>' + text(144 + v * 1.62 + 8, y + 17, f"{v} s", 14.5, INK, 700, "start"))
+        b.append(text(134, y + 17, l, 14.5, INK, 400, "end") + f'<rect x="144" y="{y}" width="{v * 1.62:.0f}" height="24" rx="3" fill="{NAVY if new else "#FFFFFF"}" stroke="#000000"/>' + text(144 + v * 1.62 + 8, y + 17, f"{v} s", 14.5, INK, 700, "start"))
     b.append(text(560, 22, "b) Final version: where the 67.7 s go for a 143 s recording", 16, NAVY, 700, "start"))
     st = [("Loading the language model", 10.9), ("Transcription", 14.7), ("Speaker grouping", 7.5), ("Extraction", 18.4), ("Speech synthesis", 12.8), ("Other steps", 3.4)]
     for i, (l, v) in enumerate(st):
