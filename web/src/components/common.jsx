@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Pause, Play } from "lucide-react";
+import { Check, Pause, Play } from "lucide-react";
 
 import { formatTimestamp } from "../api.js";
 import { useI18n } from "../i18n.jsx";
@@ -85,8 +85,8 @@ export function AudioPlayer({ src, label, audioRef: externalRef, onTimeUpdate })
     if (audio.paused) {
       try {
         await audio.play();
-      } catch {
-        setFailed(true);
+      } catch (error) {
+        if (error?.name !== "AbortError") setFailed(true); // AbortError: paused while loading
       }
     } else {
       audio.pause();
@@ -137,7 +137,7 @@ export function AudioPlayer({ src, label, audioRef: externalRef, onTimeUpdate })
       </button>
       <div className="player-main">
         <div className="player-row">
-          <span className="player-label">{label || t("ui.player.listen")}</span>
+          <span className="player-label">{failed ? t("ui.player.failed") : label || t("ui.player.listen")}</span>
           <span className="player-time">
             {formatTimestamp(current)} / {formatTimestamp(duration)}
           </span>
@@ -161,6 +161,7 @@ export function AudioPlayer({ src, label, audioRef: externalRef, onTimeUpdate })
 export function CopyButton({ text, label, copiedLabel }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
   const timer = useRef(null);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -169,17 +170,19 @@ export function CopyButton({ text, label, copiedLabel }) {
     try {
       await navigator.clipboard.writeText(text || "");
       setCopied(true);
+      setFailed(false);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
       setCopied(false);
+      setFailed(true);
     }
   };
 
   return (
     <button type="button" className="btn btn-quiet btn-small" onClick={copy}>
       {copied ? <Check size={13} /> : null}
-      {copied ? copiedLabel || t("ui.common.copied") : label || t("ui.common.copy")}
+      {failed ? t("ui.common.copy_failed") : copied ? copiedLabel || t("ui.common.copied") : label || t("ui.common.copy")}
     </button>
   );
 }
@@ -199,11 +202,72 @@ export function EmptyState({ icon: Icon, title, children, action }) {
   );
 }
 
-export function ExternalLink({ href, children }) {
+/** Modal window (native <dialog>: Escape closes it, the focus stays inside). */
+export function Dialog({ title, onClose, children, actions }) {
+  const { t } = useI18n();
+  const ref = useRef(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (node && !node.open) node.showModal();
+    return () => node?.close();
+  }, []);
   return (
-    <a className="inline-link" href={href} target="_blank" rel="noreferrer">
-      {children}
-      <ArrowUpRight size={13} />
-    </a>
+    <dialog
+      ref={ref}
+      className="dialog"
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onMouseDown={(e) => e.target === ref.current && onClose()}
+    >
+      <div className="dialog-body">
+        <h3>{title}</h3>
+        {children}
+        <div className="dialog-actions">
+          <button type="button" className="btn btn-quiet btn-small" onClick={onClose}>
+            {t("ui.common.cancel")}
+          </button>
+          {actions}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+export function ConfirmDialog({ title, text, confirmLabel, danger = false, onConfirm, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const confirm = async () => {
+    setBusy(true);
+    try {
+      await onConfirm();
+    } finally {
+      setBusy(false);
+      onClose();
+    }
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={onClose}
+      actions={
+        <button type="button" className={`btn btn-small ${danger ? "btn-red" : "btn-primary"}`} onClick={confirm} disabled={busy} autoFocus>
+          {confirmLabel}
+        </button>
+      }
+    >
+      {text ? <p>{text}</p> : null}
+    </Dialog>
+  );
+}
+
+export function Notice({ icon: Icon, tone = "warn", children, action }) {
+  return (
+    <div className={`notice notice-${tone}`} role={tone === "error" ? "alert" : undefined}>
+      {Icon ? <Icon size={15} className="notice-icon" /> : null}
+      <div className="notice-copy">{children}</div>
+      {action ? <div className="notice-action">{action}</div> : null}
+    </div>
   );
 }

@@ -32,6 +32,10 @@ class LLMUnavailable(LLMError):
     pass
 
 
+class LLMTruncated(LLMError):
+    """The answer reached the output limit: the same request would be cut at the same place."""
+
+
 @dataclass
 class LLMResult:
     data: Any
@@ -192,6 +196,8 @@ class OllamaClient:
             try:
                 data = _extract_json(content)
             except (json.JSONDecodeError, ValueError):
+                if (resp or {}).get("done_reason") == "length":
+                    raise LLMTruncated(f"{prompt.id}: answer cut at {self.cfg.max_output_tokens} tokens") from None
                 last_error = "the answer was not valid JSON"
                 errors = [last_error]
             else:
@@ -201,7 +207,8 @@ class OllamaClient:
                 if not errors:
                     return LLMResult(data, attempts, time.monotonic() - started, prompt.id, self.cfg.model)
                 last_error = "; ".join(errors[:5])
-            log.warning("%s attempt %d invalid: %s", prompt.id, attempt + 1, last_error)
+            # names and numbers of the meeting stay out of the log
+            log.warning("%s attempt %d invalid: %s", prompt.id, attempt + 1, re.sub(r"\[.*?\]|'[^']*'", "…", last_error)[:200])
             messages = messages[:2] + [
                 {"role": "assistant", "content": content[:4000]},
                 {

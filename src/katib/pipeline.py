@@ -29,12 +29,17 @@ from .diarize import diarize, resolve_method, voice_model_path
 from .i18n import LocalizedError, code_of, encode
 from .llm import OllamaClient
 from .render import render_minutes_markdown
-from .retrieval import Answer, answer_question
+from .retrieval import Answer, answer_question, question_language
 from .schema import validation_errors
 from .storage import Storage, get_storage
 from .util import log, now_iso
 
 ProgressFn = Callable[[float, str], None]
+
+
+BRIEF_VERSION = 2  # 2: composed by code from the minutes (1: written by the model, could invent)
+# first letter of an item id -> list of the minutes that holds it
+ITEM_LISTS = {"D": "decisions", "A": "action_items", "Q": "open_questions", "K": "key_points"}
 
 
 class PipelineError(LocalizedError):
@@ -83,11 +88,12 @@ class Pipeline:
         src = Path(src)
         if src.suffix.lower() not in audio.SUPPORTED_EXTENSIONS:
             raise PipelineError("err.unsupported_format", ext=src.suffix or "?")
-        mid = self.storage.create_meeting(title, source=src.name, **meta_fields)
+        mid = self.storage.create_meeting(title, source=meta_fields.pop("source", None) or src.name, **meta_fields)
         try:
             self.import_audio(mid, src)
         except Exception:
-            self.storage.update_meta(mid, status="error")
+            # nothing was imported: an empty meeting in the library would only be confusing
+            self.storage.discard_new(mid)
             raise
         return mid
 
@@ -130,6 +136,63 @@ class Pipeline:
             status="transcribed",
         )
         return mid
+
+    # ------------------------------------------------------------- voices
+    def voice_method(self) -> str:
+        """neural | mfcc | none (voice model not installed)."""
+        return resolve_method(self.settings.diarize.method, self.settings.paths.models_dir)
+
+    def wants_voices(self, meeting_id: str, asked: bool | None = None, *, force: bool = False) -> bool:
+        """Should the voices of an already transcribed meeting be separated now? Yes when it
+        was asked for, or when it is the default and was never done (the voice model was
+        installed after the meeting was processed)."""
+        wanted = self.settings.diarize.enabled if asked is None else asked
+        if not (force or wanted) or not self.storage.artifact(meeting_id, "audio.wav").exists():
+            return False
+        if self.voice_method() == "none":
+            return force
+        transcript = self.storage.load_transcript(meeting_id) or {}
+        segments = transcript.get("segments") or []
+        return bool(segments) and (force or not any(s.get("speaker") for s in segments))
+
+    def _separate(self, samples, segments: list[dict], old: list[dict] | None) -> tuple[list[dict], list[dict], dict]:
+        """(labelled segments, participants, diarization record). Names given by hand to the
+        voices of the previous version are kept on the voices that match them."""
+        dcfg = self.settings.diarize
+        method = self.voice_method()
+        threshold = dcfg.neural_threshold if method == "neural" else dcfg.threshold
+        segs, participants = diarize(
+            samples, segments, threshold, dcfg.max_speakers, method=method, model_path=voice_model_path(self.settings.paths.models_dir)
+        )
+        names = carry_names(old or [], segs)
+        for seg in segs:
+            seg["speaker"] = names.get(seg.get("speaker"), seg.get("speaker"))
+        for p in participants:
+            p["name"] = names.get(p["name"], p["name"])
+        name = "wespeaker-resnet34-agglomerative" if method == "neural" else "mfcc-agglomerative"
+        return segs, participants, {"method": name, "approximate": True, "speakers": len(participants), "threshold": threshold}
+
+    def separate_voices(self, meeting_id: str, progress: ProgressFn | None = None) -> dict:
+        """Voices of an existing transcript, without transcribing again."""
+        progress = progress or (lambda p, m: None)
+        if self.voice_method() == "none":
+            raise PipelineError("err.voice_model_missing")
+        wav = self.storage.artifact(meeting_id, "audio.wav")
+        if not wav.exists():
+            raise PipelineError("err.no_audio")
+        transcript = self.storage.load_transcript(meeting_id)
+        if not transcript or not transcript.get("segments"):
+            raise PipelineError("err.no_transcript")
+        with self._clock().stage("diarization"):
+            progress(0.0, "diarization")
+            segs, participants, record = self._separate(audio.load_wav(wav), transcript["segments"], transcript["segments"])
+        transcript.update(segments=segs, diarization=record)
+        transcript["warnings"] = [w for w in transcript.get("warnings") or [] if w != "info.voice_model_missing"]
+        self.storage.save_transcript(meeting_id, transcript)
+        meta = self.storage.load_meta(meeting_id)
+        self.storage.update_meta(meeting_id, participants=participants, warnings=[w for w in meta["warnings"] if w != "info.voice_model_missing"])
+        progress(1.0, "diarization")
+        return transcript
 
     # --------------------------------------------------------- transcribe
     def transcribe(self, meeting_id: str, progress: ProgressFn | None = None, *, diarize_voices: bool | None = None) -> dict:
@@ -175,30 +238,18 @@ class Pipeline:
                     resources.remember(self.settings.paths.data_dir, "asr", vram_after.used_mb - vram_before.used_mb)
             clock.mark_cold("whisper", bool(t.get("model_cold")))
             apply_name_corrections(transcript, entries)
-            participants = meta.get("participants") or []
+            participants: list[dict] = []
             use_diar = self.settings.diarize.enabled if diarize_voices is None else diarize_voices
             if use_diar and transcript["segments"]:
-                dcfg = self.settings.diarize
-                method = resolve_method(dcfg.method, self.settings.paths.models_dir)
-                if method == "none":
+                if self.voice_method() == "none":
                     # no voice model installed: say so rather than guess with the weak method
                     transcript["diarization"] = {"method": "none", "approximate": True, "speakers": 0, "reason": "voice_model_missing"}
                     transcript.setdefault("warnings", []).append("info.voice_model_missing")
                 else:
                     with clock.stage("diarization"):
                         progress(0.92, "diarization")
-                        threshold = dcfg.neural_threshold if method == "neural" else dcfg.threshold
-                        segs, participants = diarize(
-                            samples,
-                            transcript["segments"],
-                            threshold,
-                            dcfg.max_speakers,
-                            method=method,
-                            model_path=voice_model_path(self.settings.paths.models_dir),
-                        )
-                        transcript["segments"] = segs
-                        name = "wespeaker-resnet34-agglomerative" if method == "neural" else "mfcc-agglomerative"
-                        transcript["diarization"] = {"method": name, "approximate": True, "speakers": len(participants), "threshold": threshold}
+                        before = (self.storage.load_transcript(meeting_id) or {}).get("segments")
+                        transcript["segments"], participants, transcript["diarization"] = self._separate(samples, transcript["segments"], before)
             self.storage.save_transcript(meeting_id, transcript)
         except Exception:
             self.storage.update_meta(meeting_id, status="error")
@@ -212,7 +263,7 @@ class Pipeline:
             asr.park_models()  # give the VRAM back to the LLM; the weights stay in RAM
         models = dict(meta.get("models") or {})
         models.update(asr=transcript["model"], asr_device=transcript["device"], asr_compute_type=transcript.get("compute_type"))
-        warnings = list(dict.fromkeys((meta.get("warnings") or []) + transcript.get("warnings", [])))
+        warnings = list(dict.fromkeys(transcript.get("warnings", [])))  # those of an earlier run no longer apply
         self.storage.update_meta(
             meeting_id,
             status="transcribed",
@@ -255,7 +306,7 @@ class Pipeline:
             raise
         models = dict(meta.get("models") or {})
         models["llm"] = notes.get("model") or "rules"
-        self.storage.update_meta(meeting_id, status="ready", models=models, minutes_method=minutes["method"])
+        self.storage.update_meta(meeting_id, status="ready", models=models, minutes_method=minutes["method"], last_error=None)
         progress(1.0, "minutes_done")
         return minutes
 
@@ -278,20 +329,18 @@ class Pipeline:
     # -------------------------------------------------------------- brief
     def brief(self, meeting_id: str, progress: ProgressFn | None = None, *, speak: bool = True, text: str | None = None) -> dict:
         progress = progress or (lambda p, m: None)
-        minutes = self.storage.load_minutes(meeting_id)
-        if not minutes:
-            raise PipelineError("err.minutes_first")
         warnings: list[str] = []
         clock = self._clock()
-        if text is None:
-            if self.client is not None:
-                self.client.take_calls()
-            with clock.stage("writing"):
-                progress(0.1, "brief_text")
-                text, warnings = summarize.build_brief_text(minutes, self.settings, self.client)
-            self._account_llm(clock, "writing")
-        self.storage.save_brief_text(meeting_id, text)
+        progress(0.1, "brief_text")
+        with self.storage.edits:
+            minutes = self.storage.load_minutes(meeting_id)
+            if not minutes:
+                raise PipelineError("err.minutes_first")
+            if text is None:
+                text = summarize.build_brief_text(minutes)
+            self.storage.save_brief_text(meeting_id, text)
         audio_file = None
+        self.storage.update_meta(meeting_id, brief_audio_stale=True)  # until the audio below is written
         if speak and self.settings.tts.enabled:
             with clock.stage("tts"):
                 progress(0.5, "tts")
@@ -303,17 +352,27 @@ class Pipeline:
                 except tts.TTSUnavailable as exc:
                     warnings.append(encode("warn.no_audio_brief", error=code_of(exc)))
                     self.storage.artifact(meeting_id, "brief.wav").unlink(missing_ok=True)
-        meta = self.storage.load_meta(meeting_id)
-        models = dict(meta.get("models") or {})
-        if audio_file:
-            models["tts"] = "kokoro-82m"
-        self.storage.update_meta(meeting_id, brief_warnings=warnings, models=models, brief_generated_at=now_iso())
+        with self.storage.edits:
+            meta = self.storage.load_meta(meeting_id)
+            models = dict(meta.get("models") or {})
+            if audio_file:
+                models["tts"] = "kokoro-82m"
+            # the minutes can be corrected while the voice is being recorded
+            changed = (self.storage.load_brief_text(meeting_id) or "").strip() != text.strip()
+            stale = (audio_file is None or changed) and self.storage.artifact(meeting_id, "brief.wav").exists()
+            self.storage.update_meta(
+                meeting_id, brief_warnings=warnings, models=models, brief_generated_at=now_iso(), brief_version=BRIEF_VERSION, brief_audio_stale=stale
+            )
         progress(1.0, "brief_done")
         return {"text": text, "audio": audio_file, "warnings": warnings}
 
     # ------------------------------------------------------------ process
-    def process(self, meeting_id: str, progress: ProgressFn | None = None, *, minutes: bool = True, brief: bool = True, diarize_voices: bool | None = None, output_language: str | None = None, speak: bool = True) -> dict:
-        """Run every missing stage and store the measured time of each one in meta.timings."""
+    def process(self, meeting_id: str, progress: ProgressFn | None = None, *, minutes: bool = True, brief: bool = True, diarize_voices: bool | None = None, output_language: str | None = None, speak: bool = True, redo: str | None = None) -> dict:
+        """Run every missing stage and store the measured time of each one in meta.timings.
+
+        ``redo``: "transcript" starts again from the recording, "voices" separates the voices
+        again; by default an existing transcript is kept. Existing texts are copied to
+        ``versions/`` first."""
         progress = progress or (lambda p, m: None)
         result: dict = {"meeting_id": meeting_id}
         self.clock = clock = perf.StageClock()
@@ -322,9 +381,13 @@ class Pipeline:
         transcript = self.storage.load_transcript(meeting_id)
         if meta.get("audio_prep_s") and not transcript:
             clock.add("audio_prep", float(meta["audio_prep_s"]))  # conversion done at import
+        if transcript and (redo or minutes):
+            self.storage.save_version(meeting_id, "reprocess")
         try:
-            if not transcript:
+            if not transcript or redo == "transcript":
                 transcript = self.transcribe(meeting_id, Stage(progress, 0.0, 0.5 if minutes else 1.0), diarize_voices=diarize_voices)
+            elif self.wants_voices(meeting_id, diarize_voices, force=redo == "voices"):
+                transcript = self.separate_voices(meeting_id, Stage(progress, 0.0, 0.5 if minutes else 1.0))
             if minutes:
                 self.minutes(meeting_id, Stage(progress, 0.5, 0.85 if brief else 1.0), output_language=output_language)
                 if brief:
@@ -347,7 +410,7 @@ class Pipeline:
             "llm_calls": getattr(self, "_llm_calls", []),
             "gpu": {"name": mem.name, "total_mb": mem.total_mb} if mem else None,
             "memory_policy": meta.get("memory_policy"),
-            "complete": meta.get("status") == "ready",
+            "complete": meta.get("status") in ("ready", "reviewed"),
         }
         timings = clock.to_dict(meta.get("duration_s"), extra)
         self.storage.update_meta(meeting_id, timings=timings)
@@ -360,8 +423,8 @@ class Pipeline:
         if not transcript:
             raise PipelineError("err.no_transcript")
         meta = self.storage.load_meta(meeting_id)
-        lang = lang or meta.get("output_language") or self.settings.app.output_language
-        ans = answer_question(question, transcript, self.settings, self.client, lang)
+        lang = lang or question_language(question, meta.get("output_language") or self.settings.app.output_language)
+        ans = answer_question(question, transcript, self.settings, self.client, lang, minutes=self.storage.load_minutes(meeting_id))
         if speak and ans.found:
             try:
                 tts.synthesize(ans.answer, lang, self.storage.artifact(meeting_id, "answer.wav"), self.settings)
@@ -375,10 +438,10 @@ class Pipeline:
         minutes = self.storage.load_minutes(meeting_id)
         if not minutes:
             raise PipelineError("err.no_minutes")
-        key = {"D": "decisions", "A": "action_items", "Q": "open_questions"}.get(item_id[:1])
+        key = ITEM_LISTS.get(item_id[:1])
         if not key:
             raise PipelineError("err.unknown_item_id", id=item_id)
-        item = next((x for x in minutes[key] if x["id"] == item_id), None)
+        item = next((x for x in minutes.get(key) or [] if x["id"] == item_id), None)
         if item is None:
             raise PipelineError("err.item_not_found", id=item_id)
         allowed = {"text", "owner", "due", "status", "recipient", "confidence"}
@@ -387,6 +450,8 @@ class Pipeline:
             raise PipelineError("err.fields_not_editable", fields=", ".join(sorted(unknown)))
         if "due" in changes and changes["due"] not in (None, "") and not re.match(r"^\d{4}-\d{2}-\d{2}$", str(changes["due"])):
             raise PipelineError("err.due_format")
+        if "text" in changes and not str(changes["text"] or "").strip():
+            raise PipelineError("err.empty_text")
         for k, v in changes.items():
             v = v.strip() if isinstance(v, str) else v
             item[k] = (v or None) if k in ("owner", "due", "recipient") else v
@@ -400,23 +465,56 @@ class Pipeline:
         errors = validation_errors("minutes", minutes)
         if errors:
             raise PipelineError("err.invalid_edit", error="; ".join(errors[:3]))
-        self.storage.save_minutes(meeting_id, minutes, render_minutes_markdown(minutes))
+        self._save_edit(meeting_id, minutes)
         return item
+
+    def _save_edit(self, meeting_id: str, minutes: dict) -> None:
+        """Save corrected minutes and the text read aloud that follows from them; the audio
+        already recorded is flagged as out of date."""
+        self.storage.save_minutes(meeting_id, minutes, render_minutes_markdown(minutes))
+        self.refresh_brief_text(meeting_id)
+
+    def refresh_brief_text(self, meeting_id: str) -> None:
+        minutes = self.storage.load_minutes(meeting_id)
+        if not minutes or minutes.get("legacy") or self.storage.load_brief_text(meeting_id) is None:
+            return
+        text = summarize.build_brief_text(minutes)
+        if text.strip() == (self.storage.load_brief_text(meeting_id) or "").strip():
+            return
+        self.storage.save_brief_text(meeting_id, text)
+        self.storage.update_meta(meeting_id, brief_version=BRIEF_VERSION, brief_audio_stale=self.storage.artifact(meeting_id, "brief.wav").exists())
 
     def remove_item(self, meeting_id: str, item_id: str) -> dict:
         """Reviewer rejects an item (false positive). It is kept in meta.json for traceability."""
         minutes = self.storage.load_minutes(meeting_id)
         if not minutes:
             raise PipelineError("err.no_minutes")
-        key = {"D": "decisions", "A": "action_items", "Q": "open_questions"}.get(item_id[:1])
-        item = next((x for x in minutes.get(key or "", []) if x["id"] == item_id), None)
+        key = ITEM_LISTS.get(item_id[:1])
+        item = next((x for x in minutes.get(key or "") or [] if x["id"] == item_id), None)
         if item is None:
             raise PipelineError("err.item_not_found", id=item_id)
         minutes[key] = [x for x in minutes[key] if x["id"] != item_id]
         minutes["edited"] = True
-        self.storage.save_minutes(meeting_id, minutes, render_minutes_markdown(minutes))
+        self._save_edit(meeting_id, minutes)
         meta = self.storage.load_meta(meeting_id)
         removed = list(meta.get("removed_items") or []) + [dict(item, removed_at=now_iso())]
+        self.storage.update_meta(meeting_id, removed_items=removed)
+        return item
+
+    def restore_item(self, meeting_id: str, item_id: str) -> dict:
+        """Undo ``remove_item``."""
+        meta = self.storage.load_meta(meeting_id)
+        minutes = self.storage.load_minutes(meeting_id)
+        removed = list(meta.get("removed_items") or [])
+        pos = next((i for i in range(len(removed) - 1, -1, -1) if removed[i].get("id") == item_id), None)
+        key = ITEM_LISTS.get(item_id[:1])
+        if not minutes or pos is None or key is None:
+            raise PipelineError("err.item_not_found", id=item_id)
+        item = {k: v for k, v in removed.pop(pos).items() if k != "removed_at"}
+        if any(x["id"] == item_id for x in minutes.get(key) or []):
+            raise PipelineError("err.item_not_found", id=item_id)
+        minutes[key] = sorted((minutes.get(key) or []) + [item], key=lambda x: (x["evidence"].get("t_start") or 0, x["id"]))
+        self._save_edit(meeting_id, minutes)
         self.storage.update_meta(meeting_id, removed_items=removed)
         return item
 
@@ -433,6 +531,30 @@ class Pipeline:
         path = self.storage.artifact(meeting_id, "audio.wav")
         path.unlink(missing_ok=True)
         self.storage.update_meta(meeting_id, files={}, audio_deleted_at=now_iso())
+
+
+def carry_names(old: list[dict], new: list[dict]) -> dict[str, str]:
+    """New voice label -> name the reader had given to the voice heard at the same times."""
+    from .attribution import is_voice_label
+
+    shared: dict[tuple[str, str], float] = {}
+    for a in old:
+        name = a.get("speaker")
+        if not name or is_voice_label(name):
+            continue
+        for b in new:
+            both = min(float(a["t_end"]), float(b["t_end"])) - max(float(a["t_start"]), float(b["t_start"]))
+            if both > 0 and b.get("speaker"):
+                shared[(b["speaker"], name)] = shared.get((b["speaker"], name), 0.0) + both
+    spoken: dict[str, float] = {}
+    for b in new:
+        if b.get("speaker"):
+            spoken[b["speaker"]] = spoken.get(b["speaker"], 0.0) + float(b["t_end"]) - float(b["t_start"])
+    out: dict[str, str] = {}
+    for (label, name), seconds in sorted(shared.items(), key=lambda x: -x[1]):
+        if label not in out and name not in out.values() and seconds >= 0.5 * spoken[label]:
+            out[label] = name
+    return out
 
 
 def apply_name_corrections(transcript: dict, entries: list) -> int:

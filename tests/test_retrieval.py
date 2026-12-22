@@ -1,5 +1,7 @@
 """BM25 search, cited answers and explicit refusal."""
 
+import pytest
+
 from katib.retrieval import BM25, answer_question, search_meetings, search_segments
 
 from .conftest import FakeOllama, user_message
@@ -71,3 +73,40 @@ def test_bm25_class_scores():
 def test_french_question_finds_english_passage(demo_transcript):
     hits = search_segments(demo_transcript["segments"], "Qui réserve la salle ?")
     assert hits and hits[0].segment["id"] in (4, 5)
+
+
+def _ask(llm_settings, question, line, answer, lang="fr"):
+    segments = [{"id": 0, "t_start": 0.0, "t_end": 3.0, "text": line, "speaker": None, "lang": lang}]
+    client = FakeOllama(qa=lambda _p: {"found": True, "answer": answer, "segment_ids": [0]}).client(llm_settings)
+    return answer_question(question, {"segments": segments}, llm_settings, client, lang)
+
+
+def test_a_true_sentence_about_something_else_is_not_given_as_the_answer(llm_settings):
+    out = _ask(llm_settings, "Quel est le prix du loyer à Tunis ?", "Tu peux m'envoyer le brouillon avant demain soir ?", "Le brouillon doit être envoyé avant demain soir.")
+    assert not out.found and out.method == "retrieval_only" and out.citations  # the passage stays visible
+
+
+def test_an_answer_that_only_repeats_the_question_is_flagged(llm_settings):
+    out = _ask(llm_settings, "Who is the president of France?", "Sami will book the venue.", "The president of France is Sami.", "en")
+    assert out.found and "warn.answer_partial" in out.warnings
+
+
+@pytest.mark.parametrize(
+    "question, line, answer, lang",
+    [
+        ("Où se passe l'atelier ?", "L'atelier aura lieu à la bibliothèque.", "À la bibliothèque.", "fr"),
+        ("Qui réserve la salle ?", "Sami réserve la salle avant vendredi.", "Sami.", "fr"),
+        ("Quelle est la date limite ?", "On décale la date limite à vendredi.", "Vendredi.", "fr"),
+        ("When is the deadline?", "Let's move it to Friday.", "Friday.", "en"),
+        ("What was decided?", "We go with the second poster.", "The second poster was chosen.", "en"),
+    ],
+)
+def test_right_answers_keep_no_warning_about_the_topic(llm_settings, question, line, answer, lang):
+    out = _ask(llm_settings, question, line, answer, lang)
+    assert out.found and "warn.answer_partial" not in out.warnings
+
+
+def test_french_elisions_do_not_hide_a_word():
+    segments = [{"id": 0, "t_start": 0, "t_end": 1, "text": "Bonjour à tous."}, {"id": 1, "t_start": 1, "t_end": 2, "text": "Atelier déplacé, équipe prévenue."}]
+    assert search_segments(segments, "Où est l'atelier ?")[0].segment["id"] == 1
+    assert search_segments(segments, "Et l’équipe ?")[0].segment["id"] == 1

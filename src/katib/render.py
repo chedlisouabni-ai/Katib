@@ -3,16 +3,18 @@ spoken brief (used when the model is unavailable or its output fails verificatio
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 from . import i18n
+from .textnorm import content_tokens, fold
 from .util import fmt_duration, fmt_ts, parse_iso
 
 L = {
     "fr": {
         "date": "Date", "duration": "Durée", "languages": "Langues parlées", "status": "Statut",
         "draft": "Brouillon à relire", "reviewed": "Relu", "summary": "Résumé", "topics": "Thèmes",
-        "decisions": "Décisions", "actions": "Actions", "questions": "Questions ouvertes",
+        "key_points": "Points clés", "to_check": "à confirmer", "decisions": "Décisions", "actions": "Actions", "questions": "Questions ouvertes",
         "task": "Tâche", "owner": "Responsable", "due": "Échéance", "source": "Source",
         "none_decisions": "Aucune décision enregistrée.", "none_actions": "Aucune action enregistrée.",
         "none_questions": "Aucune question ouverte.", "unknown": "non précisé", "evidence": "Preuves",
@@ -24,7 +26,7 @@ L = {
     "en": {
         "date": "Date", "duration": "Duration", "languages": "Spoken languages", "status": "Status",
         "draft": "Draft, to review", "reviewed": "Reviewed", "summary": "Summary", "topics": "Topics",
-        "decisions": "Decisions", "actions": "Action items", "questions": "Open questions",
+        "key_points": "Key points", "to_check": "to be confirmed", "decisions": "Decisions", "actions": "Action items", "questions": "Open questions",
         "task": "Task", "owner": "Owner", "due": "Due", "source": "Source",
         "none_decisions": "No decisions were recorded.", "none_actions": "No action items were recorded.",
         "none_questions": "No open questions.", "unknown": "not stated", "evidence": "Evidence",
@@ -36,7 +38,7 @@ L = {
     "ar": {
         "date": "التاريخ", "duration": "المدة", "languages": "اللغات المستعملة", "status": "الحالة",
         "draft": "مسودة للمراجعة", "reviewed": "تمت المراجعة", "summary": "الملخص", "topics": "المواضيع",
-        "decisions": "القرارات", "actions": "المهام", "questions": "أسئلة مفتوحة",
+        "key_points": "أهم النقاط", "to_check": "للتأكيد", "decisions": "القرارات", "actions": "المهام", "questions": "أسئلة مفتوحة",
         "task": "المهمة", "owner": "المسؤول", "due": "الأجل", "source": "المصدر",
         "none_decisions": "لا توجد قرارات مسجلة.", "none_actions": "لا توجد مهام مسجلة.",
         "none_questions": "لا توجد أسئلة مفتوحة.", "unknown": "غير محدد", "evidence": "الأدلة",
@@ -128,6 +130,12 @@ def render_minutes_markdown(minutes: dict) -> str:
                 lines += ["", t["summary"]]
             lines.append("")
 
+    points = minutes.get("key_points") or []
+    if points:
+        lines += [f"## {lab['key_points']}", ""]
+        lines += [f"- {p['text']} [{fmt_ts(p['evidence']['t_start'])}]" for p in points]
+        lines.append("")
+
     lines += [f"## {lab['decisions']}", ""]
     decisions = minutes.get("decisions") or []
     if not decisions:
@@ -135,7 +143,8 @@ def render_minutes_markdown(minutes: dict) -> str:
     for i, d in enumerate(decisions, 1):
         ev = d["evidence"]
         who = f" — {ev['speaker']}" if ev.get("speaker") else ""
-        lines += [f"{i}. **{d['text']}**", f"   > « {ev['quote']} »{who} [{fmt_ts(ev['t_start'])}]" if lang == "fr" else f"   > “{ev['quote']}”{who} [{fmt_ts(ev['t_start'])}]", ""]
+        doubt = f" _({lab['to_check']})_" if d.get("confidence") == "low" else ""
+        lines += [f"{i}. **{d['text']}**{doubt}", f"   > {quoted(ev['quote'], lang)}{who} [{fmt_ts(ev['t_start'])}]", ""]
 
     lines += [f"## {lab['actions']}", ""]
     actions = minutes.get("action_items") or []
@@ -151,13 +160,15 @@ def render_minutes_markdown(minutes: dict) -> str:
                 extra.append(f"{lab['requested_by']} {a['requested_by']}")
             if a.get("recipient"):
                 extra.append(f"{lab['recipient']} {a['recipient']}")
+            if a.get("confidence") == "low":
+                extra.append(lab["to_check"])
             task = a["text"].replace("|", "\\|") + (f" ({'; '.join(extra)})" if extra else "")
             lines.append(f"| {i} | {task} | {owner} | {due} | {fmt_ts(a['evidence']['t_start'])} |")
         lines += ["", f"**{lab['evidence']}**", ""]
         for i, a in enumerate(actions, 1):
             ev = a["evidence"]
             who = f" — {ev['speaker']}" if ev.get("speaker") else ""
-            q = f"« {ev['quote']} »" if lang == "fr" else f"“{ev['quote']}”"
+            q = quoted(ev["quote"], lang)
             lines.append(f"{i}. {q}{who} [{fmt_ts(ev['t_start'])}]")
         lines.append("")
 
@@ -167,7 +178,7 @@ def render_minutes_markdown(minutes: dict) -> str:
         lines += [lab["none_questions"], ""]
     for q in questions:
         ev = q["evidence"]
-        quote = f"« {ev['quote']} »" if lang == "fr" else f"“{ev['quote']}”"
+        quote = quoted(ev["quote"], lang)
         lines += [f"- {q['text']}", f"  > {quote} [{fmt_ts(ev['t_start'])}]"]
     lines.append("")
     method = minutes.get("method")
@@ -176,76 +187,154 @@ def render_minutes_markdown(minutes: dict) -> str:
     return "\n".join(lines)
 
 
-def deterministic_summary(notes: dict, lang: str) -> str:
-    d, a, q = len(notes.get("decisions", [])), len(notes.get("actions", [])), len(notes.get("questions", []))
-    if lang == "fr":
-        parts = []
-        if d:
-            parts.append(f"{d} décision{'s' if d > 1 else ''} : " + " ; ".join(x["text"].rstrip(".") for x in notes["decisions"][:4]) + ".")
-        else:
-            parts.append("Aucune décision explicite n'a été relevée.")
-        parts.append(f"{a} action{'s' if a > 1 else ''} et {q} question{'s' if q > 1 else ''} ouverte{'s' if q > 1 else ''} ont été relevées.")
-        return " ".join(parts)
+SHORT_WORDS = 30  # a recording this short is quoted instead of summarised
+
+
+def quoted(quote: str, lang: str) -> str:
+    """The quotation marks of the language of the document."""
+    return f"« {quote} »" if lang == "fr" else f"“{quote}”"
+
+
+def _sentence(text: str) -> str:
+    text = (text or "").strip().rstrip(".;,")
+    return text if text[-1:] in "?!؟…" else text + "."
+
+
+def deterministic_summary(notes: dict, lang: str, segments: list[dict] | None = None) -> str:
+    """Summary written by code: decisions and key points as they were verified, or an honest
+    statement that nothing was found."""
+    decisions = [x["text"] for x in notes.get("decisions", [])[:4]]
+    points = [x["text"] for x in (notes.get("key_points") or [])[:4]]
+    a, q = len(notes.get("actions", [])), len(notes.get("questions", []))
+    said = " ".join((s.get("text") or "").strip() for s in segments or []).strip()
+    short = said if said and len(said.split()) <= SHORT_WORDS else ""
+    empty = not (decisions or points or a or q)
+    listed = " ".join(_sentence(p) for p in points)
     if lang == "ar":
-        return f"تم رصد {d} قرار(ات) و{a} مهمة و{q} سؤال مفتوح."
-    parts = []
-    if d:
-        parts.append(f"{d} decision{'s' if d > 1 else ''}: " + "; ".join(x["text"].rstrip(".") for x in notes["decisions"][:4]) + ".")
+        if empty:
+            return f"تسجيل قصير جدًا: «{short}»" if short else "لم يتم رصد أي قرار أو مهمة أو سؤال مفتوح في هذا التسجيل."
+        return " ".join([listed, " ".join(_sentence(d) for d in decisions), f"تم رصد {len(notes.get('decisions', []))} قرار(ات) و{a} مهمة و{q} سؤال مفتوح."]).strip()
+    fr = lang == "fr"
+    if empty:
+        if short:
+            return f"Enregistrement très court : « {short} »" if fr else f"Very short recording: “{short}”"
+        return (
+            "Aucune décision, action ou question ouverte n'a été relevée dans cet enregistrement."
+            if fr
+            else "No decision, action item or open question was found in this recording."
+        )
+    parts = [listed] if listed else []
+    if decisions:
+        head = ("Décision : " if len(decisions) == 1 else "Décisions : ") if fr else ("Decision: " if len(decisions) == 1 else "Decisions: ")
+        parts.append(head + " ".join(_sentence(d) for d in decisions))
     else:
-        parts.append("No explicit decision was recorded.")
-    parts.append(f"{a} action item{'s' if a != 1 else ''} and {q} open question{'s' if q != 1 else ''} were recorded.")
+        parts.append("Aucune décision explicite n'a été relevée." if fr else "No explicit decision was recorded.")
+    if a or q:
+        if fr:
+            counts = [f"{a} action{'s' if a > 1 else ''}"] * bool(a) + [f"{q} question{'s' if q > 1 else ''} ouverte{'s' if q > 1 else ''}"] * bool(q)
+            parts.append("À suivre : " + " et ".join(counts) + ".")
+        else:
+            counts = [f"{a} action item{'s' if a != 1 else ''}"] * bool(a) + [f"{q} open question{'s' if q != 1 else ''}"] * bool(q)
+            parts.append("To follow: " + " and ".join(counts) + ".")
     return " ".join(parts)
 
 
-def deterministic_brief(minutes: dict) -> str:
+BRIEF_MAX_ACTIONS = 8
+# Titles Katib gives by itself: not worth reading aloud.
+_AUTO_TITLE = re.compile(r"^\s*(live recording|enregistrement( en direct| du\b.*)?|recording( of\b.*)?|microphone recording|untitled.*|r[ée]union sans titre)\s*$", re.I)
+
+
+def _spoken_date(iso: str | None, lang: str, *, year: bool = False) -> str:
+    """"5 décembre" / "December 5" (the year is not read for a deadline)."""
+    text = human_date(iso, lang)
+    if year or not text:
+        return text
+    return text.rsplit(",", 1)[0] if lang == "en" else text.rsplit(" ", 1)[0]
+
+
+def _covers(whole: str, part: str) -> bool:
+    """True when ``part`` is already said in ``whole``."""
+    a, b = content_tokens(part), content_tokens(whole)
+    return bool(a) and len(a & b) / len(a) >= 0.7
+
+
+def compose_brief(minutes: dict) -> str:
+    """The text read aloud. It only restates the minutes (already verified, and corrected by
+    the reader when edited), so it cannot contain a task or a name that is not there."""
     lang = minutes.get("output_language") or "fr"
-    title = minutes.get("title") or ""
+    if lang not in ("fr", "en", "ar"):
+        lang = "en"
+    w = {
+        "fr": {
+            "open": "Résumé de la réunion{title}{date}.", "titled": " « {t} »", "dated": " du {d}",
+            "decision": "Décision prise :", "decisions": "Décisions prises :",
+            "action": "Une action à suivre.", "actions": "{n} actions à suivre.",
+            "no_owner": "Responsable non précisé", "due": ", pour le {d}", "sep": " : ",
+            "more": "Et {n} autres actions, à lire dans le compte rendu.", "more1": "Et une autre action, à lire dans le compte rendu.",
+            "question": "Question restée ouverte :", "questions": "Questions restées ouvertes :",
+            "nothing": "Aucune décision ni action n'a été relevée.", "check": ", à confirmer", "end": "Ce compte rendu est un brouillon à relire.",
+        },
+        "en": {
+            "open": "Summary of the meeting{title}{date}.", "titled": " “{t}”", "dated": " of {d}",
+            "decision": "Decision made:", "decisions": "Decisions made:",
+            "action": "One action to follow.", "actions": "{n} actions to follow.",
+            "no_owner": "Owner not stated", "due": ", due {d}", "sep": ": ",
+            "more": "And {n} more actions, listed in the minutes.", "more1": "And one more action, listed in the minutes.",
+            "question": "Question left open:", "questions": "Questions left open:",
+            "nothing": "No decision or action was found.", "check": ", to be confirmed", "end": "These minutes are a draft to review.",
+        },
+        "ar": {
+            "open": "ملخص الاجتماع{title}{date}.", "titled": " «{t}»", "dated": " بتاريخ {d}",
+            "decision": "القرار:", "decisions": "القرارات:",
+            "action": "مهمة واحدة للمتابعة.", "actions": "{n} مهام للمتابعة.",
+            "no_owner": "المسؤول غير محدد", "due": "، قبل {d}", "sep": ": ",
+            "more": "و{n} مهام أخرى في المحضر.", "more1": "ومهمة أخرى في المحضر.",
+            "question": "سؤال مفتوح:", "questions": "أسئلة مفتوحة:",
+            "nothing": "لم يتم رصد أي قرار أو مهمة.", "check": "، للتأكيد", "end": "هذا المحضر مسودة للمراجعة.",
+        },
+    }[lang]
+    title = (minutes.get("title") or "").strip()
+    dt = parse_iso(minutes.get("started_at"))
+    out = [
+        w["open"].format(
+            title="" if not title or _AUTO_TITLE.match(title) else w["titled"].format(t=title),
+            date=w["dated"].format(d=human_date(dt.date().isoformat(), lang)) if dt else "",
+        )
+    ]
+    summary = (minutes.get("summary") or "").strip()
     decisions = minutes.get("decisions") or []
-    actions = minutes.get("action_items") or []
+    actions = [a for a in minutes.get("action_items") or [] if a.get("status") != "done"]
     questions = minutes.get("open_questions") or []
-    if lang == "fr":
-        out = [f"Voici le résumé de la réunion {title}."]
-        if decisions:
-            out.append("Décisions : " + " ".join(d["text"].rstrip(".") + "." for d in decisions))
-        else:
-            out.append("Aucune décision n'a été enregistrée.")
-        if actions:
-            out.append(f"{len(actions)} action{'s' if len(actions) > 1 else ''} à suivre.")
-            for a in actions:
-                who = a["owner"] if a.get("owner") else "Responsable non précisé"
-                when = f", pour le {human_date(a['due'], 'fr').rsplit(' ', 1)[0]}" if a.get("due") else ""
-                out.append(f"{who} : {a['text'].rstrip('.')}{when}.")
-        else:
-            out.append("Aucune action n'a été enregistrée.")
-        if questions:
-            out.append("Questions ouvertes : " + " ".join(q["text"].rstrip(".?") + "." for q in questions))
-        out.append("Ce compte rendu est un brouillon à relire.")
-        return " ".join(out)
-    if lang == "ar":
-        out = [f"هذا ملخص اجتماع {title}."]
-        out += [d["text"] for d in decisions]
-        for a in actions:
-            who = a["owner"] if a.get("owner") else "المسؤول غير محدد"
-            out.append(f"{who}: {a['text']}")
-        out += [q["text"] for q in questions]
-        out.append("هذا المحضر مسودة للمراجعة.")
-        return " ".join(out)
-    out = [f"Here is your briefing for {title}."]
-    if decisions:
-        out.append("Decisions: " + " ".join(d["text"].rstrip(".") + "." for d in decisions))
-    else:
-        out.append("No decisions were recorded.")
+    if summary:
+        out.append(_sentence(summary) if summary[-1:] not in "»”" else summary)
+
+    def doubt(item: dict) -> str:
+        return w["check"] if item.get("confidence") == "low" and "edited_by_user" not in (item.get("flags") or []) else ""
+
+    to_say = [d["text"].rstrip(". ") + doubt(d) for d in decisions if not _covers(summary, d["text"])]
+    if to_say:
+        out.append(w["decision" if len(to_say) == 1 else "decisions"])
+        out += [_sentence(t) for t in to_say]
     if actions:
-        out.append(f"{len(actions)} action item{'s' if len(actions) != 1 else ''}.")
-        for a in actions:
-            who = a["owner"] if a.get("owner") else "Owner not stated"
-            when = f", due {human_date(a['due'], 'en').rsplit(',', 1)[0]}" if a.get("due") else ""
-            out.append(f"{who}: {a['text'].rstrip('.')}{when}.")
-    else:
-        out.append("No action items were recorded.")
+        out.append(w["action"] if len(actions) == 1 else w["actions"].format(n=len(actions)))
+        for a in actions[:BRIEF_MAX_ACTIONS]:
+            owner, text = a.get("owner"), (a.get("text") or "").strip().rstrip(".?!؟ ")
+            due = _spoken_date(a.get("due"), lang) if a.get("due") else ""
+            when = w["due"].format(d=due) if due and not _covers(text, due) else ""
+            if owner and fold(owner) in fold(text):
+                who = ""  # "Sami réservera la salle" already names Sami
+            else:
+                who = (owner or w["no_owner"]) + w["sep"]
+            out.append(_sentence(f"{who}{text}{when}{doubt(a)}"))
+        rest = len(actions) - BRIEF_MAX_ACTIONS
+        if rest > 0:
+            out.append(w["more1"] if rest == 1 else w["more"].format(n=rest))
     if questions:
-        out.append("Open questions: " + " ".join(q["text"].rstrip(".?") + "?" for q in questions))
-    out.append("These minutes are a draft to review.")
+        out.append(w["question" if len(questions) == 1 else "questions"])
+        out += [_sentence(q["text"]) for q in questions[:BRIEF_MAX_ACTIONS]]
+    if not decisions and not actions and not questions and minutes.get("key_points") and not re.search(r"\b(aucune? d[ée]cision|no (explicit )?decision)", summary, re.I):
+        out.append(w["nothing"])
+    out.append(w["end"])
     return " ".join(out)
 
 
@@ -254,7 +343,9 @@ def render_plain_text(minutes: dict) -> str:
     md = render_minutes_markdown(minutes)
     out = []
     for line in md.splitlines():
-        line = line.replace("**", "").replace("`", "").replace("_", "")
+        line = line.replace("**", "").replace("`", "")
+        if line.startswith("_") and line.endswith("_"):
+            line = line.strip("_")  # the italic footer; other underscores are part of the text
         if line.startswith("#"):
             line = line.lstrip("#").strip().upper()
         if line.startswith("|---"):

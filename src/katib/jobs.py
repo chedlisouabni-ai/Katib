@@ -54,12 +54,16 @@ def plan_for(kind: str, params: dict, pipeline: Pipeline | None, meeting_id: str
     settings = pipeline.settings if pipeline else None
     has_transcript = bool(pipeline and meeting_id and pipeline.storage.load_transcript(meeting_id))
     stages: list[str] = []
-    if kind in ("process", "transcribe") and not has_transcript:
+    redo = params.get("redo")
+    if kind == "process" and has_transcript and redo != "transcript" and pipeline and meeting_id:
+        if pipeline.wants_voices(meeting_id, params.get("diarize"), force=redo == "voices"):
+            stages.append("diarization")
+    if kind == "transcribe" or (kind == "process" and (not has_transcript or redo == "transcript")):
         stages += ["audio_prep", "model_load", "transcription"]
         diar = params.get("diarize")
         if diar is None and settings is not None:
             diar = settings.diarize.enabled
-        if diar:
+        if diar and pipeline and pipeline.voice_method() != "none":
             stages.append("diarization")
     if kind in ("process", "minutes") and params.get("minutes", True):
         stages += ["extraction", "grounding", "writing"]
@@ -177,6 +181,13 @@ def _fraction(detail: str) -> float | None:
             return None
     return None
 
+
+class JobCancelled(BaseException):
+    """Raised at the next progress report of a job the user stopped. Not an ``Exception``, so
+    that the "keep going with a fallback" handlers of the pipeline do not swallow it."""
+
+
+FINAL = ("done", "error", "cancelled")
 JOB_KINDS = ("process", "transcribe", "minutes", "brief", "demo", "download_model", "import_library")
 
 
@@ -195,6 +206,9 @@ class JobRunner:
         self._cond = threading.Condition()
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
+        self._cancel: set[str] = set()
+        self._running: str | None = None
+        self._submitting = threading.Lock()
 
     # ----------------------------------------------------------- lifecycle
     def start(self) -> None:
@@ -203,6 +217,9 @@ class JobRunner:
         n = self.storage.mark_interrupted_jobs()
         if n:
             log.warning("%d unfinished job(s) from a previous run marked as interrupted", n)
+        repaired = self.storage.settle_interrupted()
+        if repaired:
+            log.warning("%d meeting(s) left in processing by a previous run can be continued", len(repaired))
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, name="katib-jobs", daemon=True)
         self._thread.start()
@@ -217,6 +234,10 @@ class JobRunner:
     def submit(self, kind: str, meeting_id: str | None, params: dict | None = None) -> Job:
         if kind not in JOB_KINDS:
             raise ValueError(f"unknown job kind {kind!r}")
+        with self._submitting:  # two quick clicks arrive together: look and create in one step
+            return self._submit(kind, meeting_id, params)
+
+    def _submit(self, kind: str, meeting_id: str | None, params: dict | None) -> Job:
         active = [j for j in self.storage.list_jobs(meeting_id, active_only=True)] if meeting_id else []
         if kind == "download_model":
             active = [j for j in self.storage.list_jobs(None, active_only=True) if j.kind == kind and j.params.get("model") == (params or {}).get("model")]
@@ -228,6 +249,42 @@ class JobRunner:
         self._publish(job.id)
         self._queue.put(job.id)
         return job
+
+    def rewrites(self, meeting_id: str) -> bool:
+        """A job is about to replace the transcript or the minutes. Recording the audio summary
+        only reads them, so corrections stay possible meanwhile."""
+        job = self.active_for(meeting_id)
+        return job is not None and job.kind != "brief" and job.stage != "tts"
+
+    def active_for(self, meeting_id: str) -> Job | None:
+        jobs = self.storage.list_jobs(meeting_id, active_only=True)
+        return jobs[0] if jobs else None
+
+    def cancel(self, job_id: str) -> dict:
+        """Stop a job: at once when it is waiting, at its next progress step when it runs
+        (the step in progress — one answer of the model at most — has to end first)."""
+        job = self.storage.get_job(job_id)
+        if job.status in FINAL:
+            return self.snapshot(job_id)
+        with self._cond:
+            self._cancel.add(job_id)
+            waiting = self._running != job_id
+        if waiting:
+            self._mark_cancelled(job)
+        else:
+            self.storage.update_job(job_id, message="cancelling", stage="cancelling")
+            self._publish(job_id)
+        return self.snapshot(job_id)
+
+    def _mark_cancelled(self, job: Job, detail: dict | None = None) -> None:
+        fields: dict[str, Any] = {"status": "cancelled", "message": "cancelled", "stage": "cancelled"}
+        if detail is not None:
+            fields["detail"] = detail
+        self.storage.update_job(job.id, **fields)
+        meeting_id = self.storage.get_job(job.id).meeting_id
+        if meeting_id and self.storage.exists(meeting_id):
+            self.storage.settle_status(meeting_id)
+        self._publish(job.id)
 
     def snapshot(self, job_id: str) -> dict:
         with self._cond:
@@ -259,12 +316,17 @@ class JobRunner:
         with self._cond:
             prev = self._live.get(job_id)
             self._live[job_id] = _Live((prev.version + 1) if prev else 1, job.to_dict())
+            finished = [k for k, v in self._live.items() if v.data.get("status") in FINAL]
+            for old in finished[:-50]:
+                del self._live[old]
             self._cond.notify_all()
 
     def _progress(self, job_id: str, tracker: ProgressTracker | None = None) -> Callable[[float, str], None]:
         last = {"t": 0.0, "p": -1.0, "stage": None}
 
         def report(frac: float, message: str) -> None:
+            if job_id in self._cancel:
+                raise JobCancelled(job_id)
             now = time.monotonic()
             if tracker is not None:
                 tracker.update(message)
@@ -312,10 +374,18 @@ class JobRunner:
             job_id = self._queue.get()
             if not job_id:
                 continue
-            self._execute(job_id)
+            try:
+                self._execute(job_id)
+            except Exception:  # noqa: BLE001 - one bad job must not stop the worker for all the next ones
+                log.exception("job %s could not be run", job_id)
 
     def _execute(self, job_id: str) -> None:
         job = self.storage.get_job(job_id)
+        with self._cond:
+            if job_id in self._cancel or job.status in FINAL:
+                self._cancel.discard(job_id)
+                return
+            self._running = job_id
         tracker = self._tracker(job)
         self.storage.update_job(job_id, status="running", stage="start", message="start", detail=tracker.report())
         self._publish(job_id)
@@ -324,11 +394,20 @@ class JobRunner:
             result = self._dispatch(job, progress)
             tracker.update("done")
             self.storage.update_job(job_id, status="done", progress=1.0, message="done", stage="done", result=result or {}, detail=tracker.report())
+        except JobCancelled:
+            log.info("job %s (%s) stopped by the user", job_id, job.kind)
+            self._mark_cancelled(job, tracker.report(failed=True))
         except Exception as exc:  # noqa: BLE001 - report every failure to the UI
             log.error("job %s (%s) failed: %s\n%s", job_id, job.kind, exc, traceback.format_exc())
             if tracker.current:
                 tracker.stages[tracker.current]["status"] = "error"
             self.storage.update_job(job_id, status="error", error=_friendly(exc), message="error", detail=tracker.report(failed=True))
+            if job.meeting_id and self.storage.exists(job.meeting_id):
+                self.storage.update_meta(job.meeting_id, last_error=_friendly(exc))
+        finally:
+            with self._cond:
+                self._running = None
+                self._cancel.discard(job_id)
         self._publish(job_id)
 
     def _dispatch(self, job: Job, progress: Callable[[float, str], None]) -> dict[str, Any]:
@@ -336,7 +415,15 @@ class JobRunner:
         p = job.params
         mid = job.meeting_id
         if job.kind == "process":
-            return pipe.process(mid, progress, minutes=p.get("minutes", True), brief=p.get("brief", True), diarize_voices=p.get("diarize"), output_language=p.get("output_language"))
+            return pipe.process(
+                mid,
+                progress,
+                minutes=p.get("minutes", True),
+                brief=p.get("brief", True),
+                diarize_voices=p.get("diarize"),
+                output_language=p.get("output_language"),
+                redo=p.get("redo"),
+            )
         if job.kind == "transcribe":
             tr = pipe.transcribe(mid, progress, diarize_voices=p.get("diarize"))
             return {"segments": len(tr["segments"]), "language": tr.get("language")}

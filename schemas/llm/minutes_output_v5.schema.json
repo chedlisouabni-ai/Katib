@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://katib.local/schemas/llm/minutes_output_v5.schema.json",
+  "title": "minutes v5 model output (no spoken brief: code writes it)",
+  "type": "object",
+  "required": [
+    "summary",
+    "topics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1200
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "summary",
+          "first_segment_id",
+          "last_segment_id"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "first_segment_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_segment_id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

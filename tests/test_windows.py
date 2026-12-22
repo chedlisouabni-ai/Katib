@@ -214,7 +214,7 @@ def test_console_replaces_on_linux_legacy_locale(monkeypatch):
     util.utf8_console()
     print("✓ Réunion")
     stream.flush()
-    assert raw.getvalue() == b"? R?union\n"
+    assert raw.getvalue().splitlines() == [b"? R?union"]
 
 
 def test_replace_file_retries_when_windows_holds_the_file(tmp_path, monkeypatch):
@@ -365,47 +365,65 @@ def test_config_backslash_error_explains_windows_paths(tmp_path):
 # --- Kokoro / espeak-ng under a Windows user folder with an accent (C:\Users\USERµ) ----------
 
 
-def test_espeak_data_copied_to_ascii_folder(tmp_path, monkeypatch):
+@pytest.fixture
+def ascii_tmp(tmp_path, monkeypatch):
+    """These tests describe the way out to a folder without accents. When the user name itself
+    has one (C:\\Users\\USERµ), so does the temporary folder: use the public one instead."""
+    base = os.environ.get("PUBLIC") if os.name == "nt" else "/tmp"
+    monkeypatch.setenv("PUBLIC", str(tmp_path / "Public"))  # nothing is written in the real one
+    if str(tmp_path).isascii():
+        yield tmp_path
+        return
+    import tempfile
+
+    with tempfile.TemporaryDirectory(dir=base, prefix="katib-test-") as folder:
+        yield Path(folder)
+
+
+def test_espeak_data_copied_to_ascii_folder(ascii_tmp, monkeypatch):
     from katib import tts
 
     monkeypatch.setattr(tts, "IS_WINDOWS", True)
     monkeypatch.setattr(tts, "_short_path", lambda p: None)  # 8.3 names disabled
-    src = tmp_path / "USERµ" / "espeak-ng-data"
+    src = ascii_tmp / "USERµ" / "espeak-ng-data"
     (src / "fr_dict").parent.mkdir(parents=True)
     (src / "phontab").write_bytes(b"x")
     (src / "fr_dict").write_bytes(b"y")
-    monkeypatch.setenv("ProgramData", str(tmp_path / "ProgramData"))
+    monkeypatch.setenv("ProgramData", str(ascii_tmp / "ProgramData"))
     out = tts.c_safe_data_dir(src)
-    assert out == tmp_path / "ProgramData" / "Katib" / "espeak-ng-data"
+    assert out == ascii_tmp / "ProgramData" / "Katib" / "espeak-ng-data"
     assert str(out).isascii() and (out / "phontab").exists() and (out / "fr_dict").exists()
     assert tts.c_safe_data_dir(src) == out  # copied once, reused
 
 
-def test_espeak_data_uses_short_name_when_available(tmp_path, monkeypatch):
+def test_espeak_data_uses_short_name_when_available(ascii_tmp, monkeypatch):
     from katib import tts
 
     monkeypatch.setattr(tts, "IS_WINDOWS", True)
-    ascii_dir = tmp_path / "USER~1"
+    ascii_dir = ascii_tmp / "USER~1"
     ascii_dir.mkdir()
     (ascii_dir / "phontab").write_bytes(b"x")
     monkeypatch.setattr(tts, "_short_path", lambda p: str(ascii_dir))
-    assert tts.c_safe_data_dir(tmp_path / "USERµ") == ascii_dir
+    assert tts.c_safe_data_dir(ascii_tmp / "USERµ") == ascii_dir
 
 
-def test_espeak_short_name_rejected_when_it_resolves_to_the_accented_name(tmp_path, monkeypatch):
+def test_espeak_short_name_rejected_when_it_resolves_to_the_accented_name(ascii_tmp, monkeypatch):
     """Seen on Windows: phonemizer calls Path.resolve(), which turns USER~1 back into USERµ."""
     from katib import tts
 
     monkeypatch.setattr(tts, "IS_WINDOWS", True)
-    real = tmp_path / "USERµ" / "espeak-ng-data"
+    real = ascii_tmp / "USERµ" / "espeak-ng-data"
     real.mkdir(parents=True)
     (real / "phontab").write_bytes(b"x")
-    alias = tmp_path / "USER~1"
-    alias.symlink_to(tmp_path / "USERµ")
+    alias = ascii_tmp / "USER~1"
+    try:
+        alias.symlink_to(ascii_tmp / "USERµ")
+    except OSError:
+        pytest.skip("Windows allows links only to administrators or in developer mode")
     monkeypatch.setattr(tts, "_short_path", lambda p: str(alias / "espeak-ng-data"))
-    monkeypatch.setenv("ProgramData", str(tmp_path / "ProgramData"))
+    monkeypatch.setenv("ProgramData", str(ascii_tmp / "ProgramData"))
     out = tts.c_safe_data_dir(real)
-    assert out == tmp_path / "ProgramData" / "Katib" / "espeak-ng-data"
+    assert out == ascii_tmp / "ProgramData" / "Katib" / "espeak-ng-data"
     assert str(out.resolve()).isascii()
 
 
@@ -502,3 +520,18 @@ def test_ps1_messages_are_bilingual(path):
 def test_ps1_language_helper_defaults_to_english():
     helpers = (ROOT / "scripts" / "_windows.ps1").read_text(encoding="utf-8-sig")
     assert 'return "en"' in helpers and "KATIB_UI_LANGUAGE" in helpers and "function T" in helpers
+
+
+def test_damaged_espeak_copy_is_replaced(ascii_tmp, monkeypatch):
+    from katib import tts
+
+    monkeypatch.setattr(tts, "IS_WINDOWS", True)
+    monkeypatch.setattr(tts, "_short_path", lambda p: None)
+    src = ascii_tmp / "USERµ" / "espeak-ng-data"
+    src.mkdir(parents=True)
+    (src / "phontab").write_bytes(b"complete")
+    monkeypatch.setenv("ProgramData", str(ascii_tmp / "ProgramData"))
+    bad = ascii_tmp / "ProgramData" / "Katib" / "espeak-ng-data"
+    bad.mkdir(parents=True)
+    (bad / "phontab").write_bytes(b"x")
+    assert (tts.c_safe_data_dir(src) / "phontab").read_bytes() == b"complete"

@@ -50,6 +50,13 @@ def _run_ffmpeg(args: list[str]) -> None:
         raise AudioError("err.ffmpeg_timeout") from exc
     if proc.returncode != 0:
         msg = proc.stderr.decode("utf-8", "replace").strip().splitlines()
+        text = " ".join(msg).lower()
+        if "does not contain any stream" in text or "output file is empty" in text or "matches no streams" in text:
+            raise AudioError("err.audio_no_track")
+        if "no space left" in text:
+            raise AudioError("err.disk_full")
+        if "invalid data found" in text or "moov atom not found" in text or "could not find codec" in text or "failed to read" in text or "error opening input" in text:
+            raise AudioError("err.audio_unreadable")
         raise AudioError("err.ffmpeg", error=msg[-1] if msg else f"code {proc.returncode}")
 
 
@@ -62,10 +69,13 @@ def convert_to_wav16k(src: str | Path, dst: str | Path) -> Path:
         raise AudioError("err.audio_empty")
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp = dst.with_suffix(".tmp.wav")
-    _run_ffmpeg(["-i", str(src), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(tmp)])
-    replace_file(tmp, dst)
-    if duration_of(dst) < 0.2:
-        raise AudioError("err.audio_no_signal")
+    try:
+        _run_ffmpeg(["-i", str(src), "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-sample_fmt", "s16", str(tmp)])
+        if duration_of(tmp) < 0.2:
+            raise AudioError("err.audio_no_signal")
+        replace_file(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
     return dst
 
 

@@ -108,53 +108,93 @@ def _cosine_dist(a: np.ndarray, b: np.ndarray) -> float:
     return float(1.0 - np.dot(a, b) / (na * nb))
 
 
+SMALL_SHARE = 0.08  # a group with less than this share of the speech is suspect…
+SMALL_SECONDS = 6.0  # …unless it holds this many seconds: then it is a person who spoke little
+SMALL_MARGIN = 0.15  # its distance to the nearest voice must exceed the threshold by this much
+
+
+def _unit(embs: np.ndarray) -> np.ndarray:
+    norms = np.linalg.norm(embs, axis=1, keepdims=True)
+    return np.divide(embs, norms, out=np.zeros_like(embs, dtype=np.float64), where=norms > 0)
+
+
 def cluster(embs: np.ndarray, weights: np.ndarray, threshold: float, max_speakers: int) -> list[int]:
-    """Average-linkage agglomerative clustering. Returns a cluster index per row."""
+    """Average-linkage agglomerative clustering. Returns a cluster index per row.
+
+    Works on one matrix of summed pair distances, updated at each merge, so an hour of
+    meeting (about 800 segments) takes a second; recomputing every pair of groups at each
+    step took 39 s for 200 segments and grew with the cube of their number."""
     n = len(embs)
     if n == 0:
         return []
-    clusters: list[list[int]] = [[i] for i in range(n)]
+    unit = _unit(np.asarray(embs, dtype=np.float64))
+    dist = 1.0 - unit @ unit.T
+    members: dict[int, list[int]] = {i: [i] for i in range(n)}
+    size = np.ones(n)
+    total = dist.copy()  # total[i, j]: sum of the distances between the rows of groups i and j
+    mean = dist.copy()
+    np.fill_diagonal(mean, np.inf)
+    while len(members) > 1:
+        i, j = divmod(int(np.argmin(mean)), n)
+        if mean[i, j] > threshold and len(members) <= max_speakers:
+            break
+        i, j = min(i, j), max(i, j)
+        members[i] += members.pop(j)
+        size[i] += size[j]
+        total[i] += total[j]
+        total[:, i] = total[i]
+        mean[j] = mean[:, j] = np.inf
+        alive = [k for k in members if k != i]
+        mean[i, alive] = mean[alive, i] = total[i, alive] / (size[i] * size[alive])
+        mean[i, i] = np.inf
+
+    clusters = list(members.values())
 
     def centroid(c: list[int]) -> np.ndarray:
         w = weights[c]
         return (embs[c] * w[:, None]).sum(axis=0) / max(w.sum(), 1e-9)
 
-    def linkage(a: list[int], b: list[int]) -> float:
-        return float(np.mean([_cosine_dist(embs[i], embs[j]) for i in a for j in b]))
-
+    # A small group is usually a stray fragment of a longer voice: it joins the nearest one,
+    # unless it is long enough, and different enough, to be somebody who spoke little.
+    limit = SMALL_SHARE * weights.sum()
+    kept: list[list[int]] = []
     while len(clusters) > 1:
-        best = None
-        for i in range(len(clusters)):
-            for j in range(i + 1, len(clusters)):
-                d = linkage(clusters[i], clusters[j])
-                if best is None or d < best[0]:
-                    best = (d, i, j)
-        assert best is not None
-        d, i, j = best
-        if d > threshold and len(clusters) <= max_speakers:
+        c = next((c for c in clusters if weights[c].sum() < limit and c not in kept), None)
+        if c is None:
             break
-        clusters[i] = clusters[i] + clusters[j]
-        del clusters[j]
-
-    # merge clusters holding < 8% of the speech into the nearest larger one
-    total = weights.sum()
-    changed = True
-    while changed and len(clusters) > 1:
-        changed = False
-        for k, c in enumerate(clusters):
-            if weights[c].sum() < 0.08 * total:
-                cen = centroid(c)
-                others = [(m, _cosine_dist(cen, centroid(o))) for m, o in enumerate(clusters) if m != k]
-                target = min(others, key=lambda x: x[1])[0]
-                clusters[target] = clusters[target] + c
-                del clusters[k]
-                changed = True
-                break
+        others = [o for o in clusters if o is not c]
+        cen = centroid(c)
+        target = min(others, key=lambda o: _cosine_dist(cen, centroid(o)))
+        if weights[c].sum() >= SMALL_SECONDS and _cosine_dist(cen, centroid(target)) > threshold + SMALL_MARGIN:
+            kept.append(c)
+            continue
+        target += c
+        clusters = others
     labels = [0] * n
     for k, c in enumerate(clusters):
         for i in c:
             labels[i] = k
     return labels
+
+
+def uncertain_rows(embs: np.ndarray, weights: np.ndarray, labels: list[int], margin: float = 0.05) -> list[bool]:
+    """Rows whose voice is about as close to another group as to their own."""
+    groups = sorted(set(labels))
+    if len(groups) < 2:
+        return [False] * len(labels)
+    arr = np.asarray(labels)
+    out = []
+    for i, own in enumerate(labels):
+        dists = {}
+        for g in groups:
+            rows = np.where(arr == g)[0]
+            if g == own and len(rows) > 1:
+                rows = rows[rows != i]  # compare with the rest of the group, not with itself
+            w = weights[rows]
+            dists[g] = _cosine_dist(embs[i], (embs[rows] * w[:, None]).sum(axis=0) / max(w.sum(), 1e-9))
+        alone = int((arr == own).sum()) == 1
+        out.append(not alone and dists[own] > min(d for g, d in dists.items() if g != own) - margin)
+    return out
 
 
 # --------------------------------------------------------------------------- neural
@@ -324,6 +364,7 @@ def diarize(
     for r in raw:
         order.setdefault(r, len(order))
     assigned = {int(i): order[r] for i, r in zip(idx, raw)}
+    unsure = {int(i) for i, u in zip(idx, uncertain_rows(embs[idx], weights, raw)) if u}
     last = None
     for i, seg in enumerate(out):
         k = assigned.get(i, last)
@@ -332,6 +373,11 @@ def diarize(
             k = next((assigned[j] for j in range(i + 1, len(out)) if j in assigned), 0)
         seg["speaker"] = label_name(k)
         seg["speaker_id"] = f"spk{k + 1}"
+        # too short to compare, or as close to another voice: shown with a question mark
+        if len(order) > 1 and (i in unsure or i not in assigned):
+            seg["speaker_uncertain"] = True
+        else:
+            seg.pop("speaker_uncertain", None)
         last = k
     participants = [{"id": f"spk{k + 1}", "name": label_name(k)} for k in range(len(order))]
     return out, participants

@@ -14,6 +14,8 @@ const DOUBT_FLAGS = new Set([
   "speaker_unknown",
   "recipient_is_unknown_speaker",
   "due_vague",
+  "hypothesis",
+  "not_phrased_as_question",
   "legacy_unverified",
 ]);
 // How the owner was found: from the words themselves, or a guess from context.
@@ -37,6 +39,7 @@ export function ownerState(item) {
 
 function flagText(flag, t) {
   const [name, ...rest] = flag.split(":");
+  if (name === "merged_duplicate") return null; // nothing for the reader to check
   const value = rest.join(":");
   if (name.startsWith("text_replaced")) return t("ui.flag.text_replaced");
   const key = `ui.flag.${name}`;
@@ -81,14 +84,25 @@ export function ItemStatus({ item }) {
   );
 }
 
-function ItemControls({ meetingId, item, onChanged, onToast, editable, editing, setEditing }) {
+function ItemControls({ meetingId, item, onChanged, onToast, editing, setEditing }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const remove = async () => {
     setBusy(true);
     try {
       await api.removeItem(meetingId, item.id);
-      onToast?.({ type: "info", message: t("ui.item.removed", { id: item.id }) });
+      onToast?.({
+        type: "info",
+        message: t("ui.item.removed"),
+        action: {
+          label: t("ui.common.undo"),
+          run: () =>
+            api
+              .restoreItem(meetingId, item.id)
+              .then(() => onChanged?.())
+              .catch((error) => onToast?.({ type: "error", message: error.message })),
+        },
+      });
       onChanged?.();
     } catch (error) {
       onToast?.({ type: "error", message: error.message });
@@ -98,11 +112,9 @@ function ItemControls({ meetingId, item, onChanged, onToast, editable, editing, 
   };
   return (
     <div className="item-controls">
-      {editable ? (
-        <button type="button" className="icon-button" onClick={() => setEditing(!editing)} title={t("ui.item.edit")} aria-label={t("ui.item.edit")}>
-          <Pencil size={14} />
-        </button>
-      ) : null}
+      <button type="button" className="icon-button" onClick={() => setEditing(!editing)} title={t("ui.item.edit")} aria-label={t("ui.item.edit")} aria-expanded={editing}>
+        <Pencil size={14} />
+      </button>
       <button type="button" className="icon-button" onClick={remove} disabled={busy} title={t("ui.item.remove")} aria-label={t("ui.item.remove")}>
         <Trash2 size={14} />
       </button>
@@ -110,17 +122,23 @@ function ItemControls({ meetingId, item, onChanged, onToast, editable, editing, 
   );
 }
 
-function ActionEditor({ meetingId, item, onDone, onToast }) {
+/** Correct an item: its text, and for an action who, for whom and when. */
+function ItemEditor({ meetingId, item, people = null, onDone, onToast }) {
   const { t } = useI18n();
+  const isAction = people !== null;
+  const [text, setText] = useState(item.text || "");
   const [owner, setOwner] = useState(item.owner || "");
   const [recipient, setRecipient] = useState(item.recipient || "");
   const [due, setDue] = useState(item.due || "");
   const [saving, setSaving] = useState(false);
   const save = async (event) => {
     event.preventDefault();
+    const wanted = isAction ? { text: text.trim(), owner: owner.trim(), recipient: recipient.trim(), due } : { text: text.trim() };
+    const changes = Object.fromEntries(Object.entries(wanted).filter(([key, value]) => value !== (item[key] || "")));
+    if (!Object.keys(changes).length) return onDone(false);
     setSaving(true);
     try {
-      await api.updateItem(meetingId, item.id, { owner, recipient, due });
+      await api.updateItem(meetingId, item.id, changes);
       onDone(true);
     } catch (error) {
       onToast?.({ type: "error", message: error.message });
@@ -129,24 +147,37 @@ function ActionEditor({ meetingId, item, onDone, onToast }) {
     }
   };
   return (
-    <form className="item-editor" onSubmit={save}>
-      <label>
-        <span>{t("ui.item.owner")}</span>
-        <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder={t("ui.item.unknown")} />
+    <form className="item-editor" onSubmit={save} onKeyDown={(e) => e.key === "Escape" && onDone(false)}>
+      <label className="item-editor-text">
+        <span>{t("ui.item.text")}</span>
+        <textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} maxLength={600} autoFocus />
       </label>
-      <label>
-        <span>{t("ui.item.recipient")}</span>
-        <input value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder={t("ui.item.none")} />
-      </label>
-      <label>
-        <span>{t("ui.item.due")}</span>
-        <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-      </label>
+      {isAction ? (
+        <>
+          <label>
+            <span>{t("ui.item.owner")}</span>
+            <input value={owner} onChange={(e) => setOwner(e.target.value)} placeholder={t("ui.item.unknown")} list={`people-${item.id}`} />
+          </label>
+          <label>
+            <span>{t("ui.item.recipient")}</span>
+            <input value={recipient} onChange={(e) => setRecipient(e.target.value)} placeholder={t("ui.item.none")} list={`people-${item.id}`} />
+          </label>
+          <label>
+            <span>{t("ui.item.due")}</span>
+            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+          </label>
+          <datalist id={`people-${item.id}`}>
+            {people.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </>
+      ) : null}
       <div className="item-editor-actions">
         <button type="button" className="btn btn-quiet btn-small" onClick={() => onDone(false)}>
           <X size={13} /> {t("ui.common.cancel")}
         </button>
-        <button type="submit" className="btn btn-primary btn-small" disabled={saving}>
+        <button type="submit" className="btn btn-primary btn-small" disabled={saving || !text.trim()}>
           <Check size={13} /> {saving ? t("ui.common.saving") : t("ui.common.save")}
         </button>
       </div>
@@ -154,39 +185,48 @@ function ActionEditor({ meetingId, item, onDone, onToast }) {
   );
 }
 
-export function DecisionRow({ item, index, meetingId, onChanged, onToast, onSeek }) {
+function TextRow({ item, marker, className, meetingId, onChanged, onToast, onSeek, state = true }) {
+  const [editing, setEditing] = useState(false);
   return (
-    <li className={`decision item-${itemState(item)}`}>
-      <span className="item-num">{String(index + 1).padStart(2, "0")}</span>
+    <li className={className}>
+      {marker}
       <div className="item-body">
-        <div className="item-head">
-          <p className="decision-text">{item.text}</p>
-          <ItemControls meetingId={meetingId} item={item} onChanged={onChanged} onToast={onToast} />
-        </div>
-        <Evidence evidence={item.evidence} onSeek={onSeek} />
-        <ItemStatus item={item} />
-      </div>
-    </li>
-  );
-}
-
-export function QuestionRow({ item, meetingId, onChanged, onToast, onSeek }) {
-  return (
-    <li className={`item-${itemState(item)}`}>
-      <HelpCircle size={15} className="question-icon" />
-      <div className="item-body">
-        <div className="item-head">
-          <p>{item.text}</p>
-          <ItemControls meetingId={meetingId} item={item} onChanged={onChanged} onToast={onToast} />
-        </div>
+        {editing ? (
+          <ItemEditor
+            meetingId={meetingId}
+            item={item}
+            onToast={onToast}
+            onDone={(changed) => {
+              setEditing(false);
+              if (changed) onChanged?.();
+            }}
+          />
+        ) : (
+          <div className="item-head">
+            <p className="item-text">{item.text}</p>
+            <ItemControls meetingId={meetingId} item={item} onChanged={onChanged} onToast={onToast} editing={editing} setEditing={setEditing} />
+          </div>
+        )}
         <Evidence evidence={item.evidence} compact onSeek={onSeek} />
-        <ItemStatus item={item} />
+        {state ? <ItemStatus item={item} /> : null}
       </div>
     </li>
   );
 }
 
-export function ActionRow({ item, index, meetingId, onChanged, onToast, onSeek }) {
+export function DecisionRow({ index, ...props }) {
+  return <TextRow {...props} className={`decision item-${itemState(props.item)}`} marker={<span className="item-num">{String(index + 1).padStart(2, "0")}</span>} />;
+}
+
+export function QuestionRow(props) {
+  return <TextRow {...props} className={`item-${itemState(props.item)}`} marker={<HelpCircle size={15} className="question-icon" />} />;
+}
+
+export function KeyPointRow(props) {
+  return <TextRow {...props} className="key-point" state={false} marker={<span className="key-point-dot" aria-hidden="true" />} />;
+}
+
+export function ActionRow({ item, index, people = [], meetingId, onChanged, onToast, onSeek }) {
   const { t, formatDay } = useI18n();
   const [editing, setEditing] = useState(false);
   const owner = ownerState(item);
@@ -197,13 +237,14 @@ export function ActionRow({ item, index, meetingId, onChanged, onToast, onSeek }
       <span className="item-num">{String(index + 1).padStart(2, "0")}</span>
       <div className="item-body">
         <div className="item-head">
-          <p className="action-task">{item.text}</p>
-          <ItemControls meetingId={meetingId} item={item} onChanged={onChanged} onToast={onToast} editable editing={editing} setEditing={setEditing} />
+          <p className="action-task item-text">{editing ? "" : item.text}</p>
+          <ItemControls meetingId={meetingId} item={item} onChanged={onChanged} onToast={onToast} editing={editing} setEditing={setEditing} />
         </div>
         {editing ? (
-          <ActionEditor
+          <ItemEditor
             meetingId={meetingId}
             item={item}
+            people={people}
             onToast={onToast}
             onDone={(changed) => {
               setEditing(false);
@@ -223,9 +264,11 @@ export function ActionRow({ item, index, meetingId, onChanged, onToast, onSeek }
                 {t("ui.item.requested_by")} <strong>{item.requested_by}</strong>
               </span>
             ) : null}
-            <span className={`meta-chip${item.recipient ? "" : " is-faint"}`}>
-              {t("ui.item.recipient")} <strong>{item.recipient || t("ui.item.none")}</strong>
-            </span>
+            {item.recipient ? (
+              <span className="meta-chip">
+                {t("ui.item.recipient")} <strong>{item.recipient}</strong>
+              </span>
+            ) : null}
             {due ? (
               <span className="meta-chip">
                 {t("ui.item.due")} <strong title={item.due_text || item.due}>{due}</strong>

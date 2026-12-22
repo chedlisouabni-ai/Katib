@@ -4,8 +4,8 @@
   result is stored in ``meta.json`` under ``timings`` (seconds, never estimates).
 * Every finished run is appended to ``data/perf_history.jsonl``.
 * ``estimate_stages`` predicts how long each stage will take for a new recording from
-  that history (median seconds per second of audio, plus the measured fixed cost of a
-  cold model load). With no history, nothing is predicted: the UI then shows elapsed
+  that history (a fixed part plus a part per second of audio, both measured, and the
+  measured cost of a cold model load). With no history, nothing is predicted: the UI then shows elapsed
   time only, never an invented remaining time.
 """
 
@@ -119,8 +119,7 @@ def load_history(data_dir: Path) -> list[dict]:
 def estimate_stages(data_dir: Path, audio_s: float, *, device: str | None = None, cold: dict | None = None) -> dict[str, float]:
     """Expected seconds per stage for ``audio_s`` seconds of audio, from measured history.
 
-    Audio-proportional stages use the median seconds-per-audio-second of past runs on the
-    same device; ``model_load`` uses the median of past cold loads when a cold load is
+    Runs on the same device are used when there are some (see ``_predict``); ``model_load`` uses the median of past cold loads when a cold load is
     expected. Stages never measured are left out (unknown, not guessed)."""
     hist = [h for h in load_history(data_dir) if h.get("audio_s")]
     if device:
@@ -135,10 +134,24 @@ def estimate_stages(data_dir: Path, audio_s: float, *, device: str | None = None
             if loads and expect_cold:
                 out[stage] = round(statistics.median(loads), 1)
             continue
-        rates = [h["stages_s"][stage] / h["audio_s"] for h in hist if stage in h.get("stages_s", {})]
-        if rates:
-            out[stage] = round(statistics.median(rates) * audio_s, 1)
+        points = [(float(h["audio_s"]), float(h["stages_s"][stage])) for h in hist if stage in h.get("stages_s", {})]
+        if points:
+            out[stage] = round(_predict(points, audio_s), 1)
     return out
+
+
+def _predict(points: list[tuple[float, float]], audio_s: float) -> float:
+    """Seconds for ``audio_s`` from measured (audio, seconds) points: a fixed part plus a part
+    that grows with the recording (median of the slopes, so one odd run does not count).
+    Writing and reading the summary aloud barely depend on the length: a purely
+    proportional estimate was several times too low for a short recording."""
+    slopes = [(y2 - y1) / (x2 - x1) for i, (x1, y1) in enumerate(points) for x2, y2 in points[i + 1 :] if abs(x2 - x1) >= 0.2 * max(x1, x2)]
+    if not slopes:  # one length only: what it took, scaled when the recording is longer
+        x, y = statistics.median(p[0] for p in points), statistics.median(p[1] for p in points)
+        return y * max(1.0, audio_s / x)
+    slope = max(0.0, statistics.median(slopes))
+    base = max(0.0, statistics.median(y - slope * x for x, y in points))
+    return base + slope * audio_s
 
 
 __all__ = ["STAGES", "StageClock", "estimate_stages", "load_history", "record"]

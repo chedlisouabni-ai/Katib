@@ -13,7 +13,8 @@ const CHUNK_FRAMES = TARGET_RATE * CHUNK_SECONDS;
  * streamed in small binary frames to the local server. The server answers with caption
  * updates ({type: "caption", committed, draft, duration}). Stopping sends {"type": "stop"};
  * the server saves the recording, queues the full-quality processing job and replies
- * {"type": "saved", meeting_id, job_id}.
+ * {"type": "saved", meeting_id, job_id}. The server also saves the recording when the page
+ * closes or the connection drops: only {"type": "cancel"} throws it away.
  *
  * Errors are reported as codes (``ui.live.err.<code>`` in the catalog) or as text the
  * server already translated. The AudioContext is created inside the click that starts
@@ -110,7 +111,7 @@ export default function useLiveRecorder({ onFinish, onError } = {}) {
   };
 
   const start = useCallback(
-    async ({ title = "", language = "auto", output_language = "fr", diarize = false, auto_minutes = true, deviceId = "" } = {}) => {
+    async ({ title = "", language = "auto", output_language = "fr", diarize = false, auto_minutes = true, glossary = "", agenda = "", deviceId = "" } = {}) => {
       if (recording || finalizing) return;
       reset();
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -147,6 +148,8 @@ export default function useLiveRecorder({ onFinish, onError } = {}) {
           output_language,
           diarize: diarize ? "true" : "false",
           auto_minutes: auto_minutes ? "true" : "false",
+          glossary: glossary.slice(0, 2000), // in the address of the socket: keep it short
+          agenda: agenda.slice(0, 2000),
         }),
       );
       socket.binaryType = "arraybuffer";
@@ -162,10 +165,16 @@ export default function useLiveRecorder({ onFinish, onError } = {}) {
           }
           setDraftText(msg.draft || "");
           setPhase("decoding");
+        } else if (msg.type === "captions") {
+          setPhase(msg.state === "paused" ? "paused" : "decoding");
         } else if (msg.type === "warning") {
           setPhase("no-captions");
           setError(msg.message);
         } else if (msg.type === "error") {
+          finishedRef.current = true; // the reason is known: no "connection lost" on top of it
+          stopMedia();
+          setRecording(false);
+          setFinalizing(false);
           report(msg.message);
         } else if (msg.type === "saved") {
           finishedRef.current = true;
@@ -245,13 +254,16 @@ export default function useLiveRecorder({ onFinish, onError } = {}) {
   }, [finalizing, flush, stopMedia]);
 
   const cancel = useCallback(() => {
-    finishedRef.current = true; // closing on purpose: no error message
+    finishedRef.current = true; // on purpose: no error message
     stopMedia();
-    socketRef.current?.close();
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "cancel" })); // the server closes
+    else socket?.close();
     socketRef.current = null;
     setRecording(false);
     setFinalizing(false);
     reset();
+    finishedRef.current = true; // reset() cleared it; the socket closes after this
   }, [stopMedia]);
 
   useEffect(

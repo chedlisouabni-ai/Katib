@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, AudioLines, Check, FileAudio, FlaskConical, Mic, MicOff, Square, UploadCloud, X } from "lucide-react";
+import { ArrowRight, AudioLines, Check, FileAudio, FlaskConical, Loader2, Mic, MicOff, Square, Trash2, UploadCloud, X } from "lucide-react";
 
 import { api, formatTimestamp } from "../api.js";
 import { useI18n } from "../i18n.jsx";
 import SpotlightCard from "../reactbits/SpotlightCard.jsx";
-import { Badge, Eyebrow, Waveform } from "./common.jsx";
+import { isActive, useJobs } from "../jobs.jsx";
+import { Badge, ConfirmDialog, Eyebrow, Waveform } from "./common.jsx";
 import JobProgress from "./JobProgress.jsx";
 
 const MODES = [
@@ -20,10 +21,6 @@ const SPOKEN_LANGUAGES = ["auto", "fr", "en", "aeb", "ar"];
 function extensionOf(name) {
   const i = (name || "").lastIndexOf(".");
   return i >= 0 ? name.slice(i).toLowerCase() : "";
-}
-
-function isBusy(job) {
-  return Boolean(job && (job.status === "queued" || job.status === "running"));
 }
 
 export function liveErrorText(t, error) {
@@ -53,9 +50,9 @@ export function useMicrophones(active) {
   return devices;
 }
 
-export default function Workspace({ status, job, result, live, theme, onProcess, onDemo, onDismissJob }) {
+export default function Workspace({ status, starting, live, theme, onProcess, onDemo, onToast }) {
   const { t, formatDuration, formatSize, languageName } = useI18n();
-  const [mode, setMode] = useState("upload");
+  const [mode, setMode] = useState(live.recording || live.finalizing ? "record" : "upload");
   const [file, setFile] = useState(null);
   const [fileInfo, setFileInfo] = useState(null);
   const [audioUrl, setAudioUrl] = useState(null);
@@ -66,8 +63,8 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
   const [agenda, setAgenda] = useState("");
   const [language, setLanguage] = useState(status?.asr_language || "auto");
   const [outputLanguage, setOutputLanguage] = useState(status?.output_language || "fr");
-  const [autoMinutes, setAutoMinutes] = useState(true);
-  const [speakerLabels, setSpeakerLabels] = useState(false);
+  const [autoMinutes, setAutoMinutes] = useState(status?.preferences?.auto_minutes ?? true);
+  const [speakerLabels, setSpeakerLabels] = useState(Boolean(status?.diarize));
   const [models, setModels] = useState(null);
   const [asrModel, setAsrModel] = useState("");
   const [micId, setMicId] = useState(() => {
@@ -80,7 +77,11 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
   const inputRef = useRef(null);
   const objectUrlRef = useRef(null);
   const captionScrollRef = useRef(null);
+  const autoTitle = useRef("");
   const languageSyncedRef = useRef(false);
+  const [discarding, setDiscarding] = useState(false);
+  const { ofKind, cancel, dismiss } = useJobs();
+  const demoJob = ofKind("demo");
   const mics = useMicrophones(live.recording);
 
   useEffect(() => () => objectUrlRef.current && URL.revokeObjectURL(objectUrlRef.current), []);
@@ -102,7 +103,9 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
     setLanguage(status.asr_language);
     if (status.output_language) setOutputLanguage(status.output_language);
     setSpeakerLabels(Boolean(status.diarize));
+    if (typeof status.preferences?.auto_minutes === "boolean") setAutoMinutes(status.preferences.auto_minutes);
   }, [status?.asr_language, status?.output_language]);
+  const voicesReady = status?.diarize_method !== "none";
 
   useEffect(() => {
     const node = captionScrollRef.current;
@@ -117,6 +120,11 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
     setAudioUrl(null);
     setFile(null);
     setFileInfo(null);
+  };
+
+  const selectFiles = (files) => {
+    selectFile(files?.[0]);
+    if (files?.length > 1) onToast({ type: "info", message: t("ui.upload.one_at_a_time", { name: files[0].name }) });
   };
 
   const selectFile = (next) => {
@@ -137,20 +145,24 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
       setFileInfo((info) => info && { ...info, duration: Number.isFinite(probe.duration) ? probe.duration : null, readable: true });
     probe.onerror = () => setFileInfo((info) => info && { ...info, readable: false });
     probe.src = url;
-    if (!title.trim()) setTitle(next.name.replace(/\.[^.]+$/, ""));
+    const name = next.name.replace(/\.[^.]+$/, "");
+    // Follow the file, unless the title was typed by hand.
+    setTitle((current) => (!current.trim() || current === autoTitle.current ? name : current));
+    autoTitle.current = name;
   };
 
   const onDrop = (event) => {
     event.preventDefault();
     setDragging(false);
-    const dropped = event.dataTransfer.files?.[0];
-    if (dropped) selectFile(dropped);
+    selectFiles(event.dataTransfer.files);
   };
 
   const beginLive = () => {
     setFormError("");
     live.start({
-      title: title.trim() || t("default.live_title"),
+      title: title.trim(), // without a title, the server writes the date and time
+      glossary: glossary.trim(),
+      agenda: agenda.trim(),
       language,
       output_language: outputLanguage,
       diarize: speakerLabels,
@@ -161,7 +173,7 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
 
   const submit = (event) => {
     event.preventDefault();
-    if (isBusy(job)) return;
+    if (starting) return;
     if (mode === "demo") return onDemo();
     if (mode === "record") return live.recording ? live.stop() : beginLive();
     if (!file) return setFormError(t("ui.form.pick_first"));
@@ -179,8 +191,6 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
     onProcess(form);
   };
 
-  const busy = isBusy(job);
-  const jobError = job?.status === "error";
   const liveError = liveErrorText(t, live.error) || formError;
   const installed = (models?.models || []).filter((m) => m.installed || m.name === models.default);
 
@@ -194,27 +204,15 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
             <p className="section-description">{t("ui.workspace.intro")}</p>
           </div>
           <div className="pipeline-chips" aria-label={t("ui.status.models")}>
-            {status ? (
-              <>
-                <span className={`pipe-chip ${status.asr_ready ? "is-on" : "is-off"}`}>
-                  <span className="pipe-dot" />
-                  {status.asr_ready ? t("ui.status.asr_on") : t("ui.status.asr_off")}
-                </span>
-                <span className={`pipe-chip ${status.llm_ready ? "is-on" : "is-off"}`}>
-                  <span className="pipe-dot" />
-                  {status.llm_ready ? t("ui.status.llm_on") : t("ui.status.llm_off")}
-                </span>
-                <span className={`pipe-chip ${status.tts_ready ? "is-on" : "is-off"}`}>
-                  <span className="pipe-dot" />
-                  {status.tts_ready ? t("ui.status.tts_on") : t("ui.status.tts_off")}
-                </span>
-              </>
-            ) : (
-              <span className="pipe-chip">
-                <span className="pipe-dot" />
-                {t("ui.status.checking")}
-              </span>
-            )}
+            {/* Only what is missing: the header already says when everything is ready. */}
+            {status && !status.unreachable
+              ? [!status.asr_ready && "asr_off", !status.llm_ready && "llm_off", !status.tts_ready && status.tts_enabled && "tts_off"].filter(Boolean).map((key) => (
+                  <a key={key} className="pipe-chip is-off" href="#/settings" title={t(`ui.status.${key}_hint`)}>
+                    <span className="pipe-dot" />
+                    {t(`ui.status.${key}`)}
+                  </a>
+                ))
+              : null}
           </div>
         </div>
 
@@ -233,16 +231,21 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
               <AudioLines size={15} />
               {t("ui.workspace.bar")}
             </span>
-            <span className="workspace-bar-note">{busy ? t("ui.workspace.busy") : t("ui.workspace.languages")}</span>
+            <span className="workspace-bar-note">{t("ui.workspace.languages")}</span>
           </div>
 
-          {busy || jobError ? (
-            <JobProgress job={job} onDismiss={onDismissJob} />
+          {demoJob ? (
+            <JobProgress
+              job={demoJob}
+              title={t("ui.mode.demo")}
+              onDismiss={() => dismiss(demoJob.id)}
+              onCancel={isActive(demoJob) ? () => cancel(demoJob.id).catch((error) => onToast({ type: "error", message: error.message })) : undefined}
+            />
           ) : (
             <form className="workspace-form" onSubmit={submit}>
               <div className="mode-tabs" role="tablist" aria-label={t("ui.workspace.source")}>
                 {MODES.map(({ id, icon: Icon }) => (
-                  <button key={id} type="button" role="tab" aria-selected={mode === id} className={`mode-tab${mode === id ? " is-active" : ""}`} onClick={() => setMode(id)}>
+                  <button key={id} type="button" role="tab" aria-selected={mode === id} className={`mode-tab${mode === id ? " is-active" : ""}`} onClick={() => setMode(id)} disabled={(live.recording || live.finalizing) && id !== "record"}>
                     <Icon size={15} />
                     {t(`ui.mode.${id}`)}
                   </button>
@@ -311,7 +314,7 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                           {t("ui.upload.choose")}
                         </button>
                         <input ref={inputRef} type="file" accept={`audio/*,video/*,${ACCEPTED.join(",")}`} onChange={(e) => {
-                          selectFile(e.target.files?.[0]);
+                          selectFiles(e.target.files);
                           e.target.value = "";
                         }} hidden />
                       </div>
@@ -321,7 +324,11 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                 ) : null}
 
                 {mode === "record" ? (
-                  live.recording ? (
+                  live.finalizing ? (
+                    <p className="page-loading" role="status">
+                      <Loader2 size={15} className="spin" /> {t("ui.live.saving")}
+                    </p>
+                  ) : live.recording ? (
                     <div className="live-panel" aria-live="polite">
                       <div className="live-head">
                         <span className="live-badge">
@@ -330,8 +337,12 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                         </span>
                         <span className="live-timer">{formatTimestamp(Math.round(live.elapsedS))}</span>
                         <span className="live-phase">
-                          {live.phase === "warming up" ? t("ui.live.loading") : live.phase === "no-captions" ? t("ui.live.no_captions") : t("ui.live.captions")}
+                          {live.phase === "warming up" ? t("ui.live.loading") : live.phase === "no-captions" ? t("ui.live.no_captions") : live.phase === "paused" ? t("ui.live.paused") : t("ui.live.captions")}
                         </span>
+                        <button type="button" className="btn btn-quiet btn-small" onClick={() => setDiscarding(true)}>
+                          <Trash2 size={12} />
+                          {t("ui.live.discard")}
+                        </button>
                         <button type="button" className="btn btn-primary btn-small" onClick={() => live.stop()}>
                           <Square size={12} fill="currentColor" />
                           {t("ui.live.stop")}
@@ -436,7 +447,7 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                 ) : null}
               </div>
 
-              {mode !== "demo" ? (
+              {mode !== "demo" && !live.recording && !live.finalizing ? (
                 <details className="context-details" open>
                   <summary>
                     <span>{t("ui.form.processing")}</span>
@@ -486,12 +497,17 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                     ) : null}
                     <label className="field field-wide toggle-field">
                       <span>{t("ui.form.diarize")}</span>
-                      <button type="button" className={`btn btn-small ${speakerLabels ? "btn-primary" : "btn-quiet"}`} onClick={() => setSpeakerLabels(!speakerLabels)} aria-pressed={speakerLabels}>
-                        {speakerLabels ? t("ui.common.on") : t("ui.common.off")}
+                      <button type="button" className={`btn btn-small ${speakerLabels && voicesReady ? "btn-primary" : "btn-quiet"}`} onClick={() => setSpeakerLabels(!speakerLabels)} aria-pressed={speakerLabels && voicesReady} disabled={!voicesReady}>
+                        {speakerLabels && voicesReady ? t("ui.common.on") : t("ui.common.off")}
                       </button>
                     </label>
                     <p className="form-note field-wide">
-                      {t("ui.form.diarize_note")} {status?.diarize_method === "none" ? t("ui.form.diarize_unavailable") : null}
+                      {t("ui.form.diarize_note")}{" "}
+                      {voicesReady ? null : (
+                        <a className="inline-link" href="#/settings">
+                          {t("ui.form.diarize_unavailable")}
+                        </a>
+                      )}
                     </p>
                     <label className="field field-wide toggle-field">
                       <span>{t("ui.form.auto_minutes")}</span>
@@ -503,7 +519,7 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                 </details>
               ) : null}
 
-              {mode !== "demo" ? (
+              {mode !== "demo" && !live.recording && !live.finalizing ? (
                 <details className="context-details">
                   <summary>
                     <span>{t("ui.form.context")}</span>
@@ -537,16 +553,28 @@ export default function Workspace({ status, job, result, live, theme, onProcess,
                           : t("ui.form.foot_upload_only")
                         : t("ui.form.pick_first")}
                 </p>
-                <button type="submit" className="btn btn-primary" disabled={mode === "upload" && (!file || (fileInfo && !fileInfo.supported))}>
-                  {mode === "demo" ? t("ui.form.run_demo") : mode === "record" ? (live.recording ? t("ui.live.stop") : t("ui.live.start")) : t("ui.form.process")}
+{live.recording || live.finalizing ? null : (
+                <button type="submit" className="btn btn-primary" disabled={Boolean(starting) || live.finalizing || (mode === "upload" && (!file || (fileInfo && !fileInfo.supported)))}>
+                  {starting ? starting : mode === "demo" ? t("ui.form.run_demo") : mode === "record" ? t("ui.live.start") : t("ui.form.process")}
                   <ArrowRight size={16} />
                 </button>
+                )}
               </div>
             </form>
           )}
         </SpotlightCard>
 
-        {result ? null : <p className="workspace-footnote">{t("ui.workspace.footnote")}</p>}
+        <p className="workspace-footnote">{t("ui.workspace.footnote")}</p>
+        {discarding ? (
+          <ConfirmDialog
+            title={t("ui.live.discard_title")}
+            text={t("ui.live.discard_text")}
+            confirmLabel={t("ui.live.discard")}
+            danger
+            onConfirm={live.cancel}
+            onClose={() => setDiscarding(false)}
+          />
+        ) : null}
       </div>
     </section>
   );

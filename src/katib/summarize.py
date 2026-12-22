@@ -1,11 +1,14 @@
 """Reduce step: verified notes -> minutes.json, and minutes -> spoken brief text.
 
-The model writes only the summary, the topic titles and the brief, in ONE call
-(prompt ``minutes.v3``). Decisions, actions and questions are copied from the verified
-notes by code. Every sentence of the model's text is checked on its own: a sentence
-that mentions a number or a person absent from the notes is removed and recorded in
-``minutes.removed_sentences``; the rest of the text is kept. Only when nothing usable
-is left does the model get one retry, then a deterministic text is used.
+The model writes only the summary and the topic titles, in ONE call (prompt
+``minutes.v5``). Decisions, actions, questions and key points are copied from the
+verified notes by code. Every sentence of the model's text is checked on its own: a
+sentence that mentions a number, a month or a person absent from the notes, or whose
+content no note supports, is removed and recorded in ``minutes.removed_sentences``; the
+rest of the text is kept. When nothing usable is left a deterministic text is used.
+
+The spoken brief is composed by code from the finished minutes (``render.compose_brief``).
+The model used to write it, and with empty notes it invented tasks.
 """
 
 from __future__ import annotations
@@ -13,14 +16,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import glossary
+from . import glossary, support
 from . import language as langmod
 from .attribution import NAME_STOPWORDS, people_in, same_person
 from .config import OUTPUT_LANGUAGE_NAMES, Settings
 from .i18n import encode
 from .llm import LLMError, OllamaClient
 from .prompts import load_prompt
-from .render import deterministic_brief, deterministic_summary, human_date
+from .render import compose_brief, deterministic_summary
 from .schema import validation_errors
 from .commitments import sentences as split_sentences
 from .textnorm import content_tokens, fold, numbers_in
@@ -55,6 +58,13 @@ def _fact_pool(notes_like: dict, keys: tuple[str, ...]) -> tuple[set[str], list[
     return numbers, people, " ".join(text_blob)
 
 
+def _months_of(notes_like: dict, keys: tuple[str, ...], blob: str, started_at: str | None) -> set[int]:
+    """Months the notes or the meeting date allow a text to name."""
+    months = support.months_in(blob)
+    dates = [started_at or ""] + [it.get("due") or "" for key in keys for it in notes_like.get(key) or []]
+    return months | {int(d[5:7]) for d in dates if len(d) >= 7 and d[5:7].isdigit()}
+
+
 def date_numbers(started_at: str | None) -> set[str]:
     """Numbers of the meeting date (given to the model as meeting_date): "2026-12-19" → {2026, 12, 19}."""
     parts = (started_at or "")[:10].split("-")
@@ -83,12 +93,34 @@ def check_text(text: str, numbers: set[str], people: list[str], blob: str, title
     return errors
 
 
-def filter_sentences(text: str, numbers: set[str], people: list[str], blob: str, title: str) -> tuple[str, list[dict]]:
-    """Keep the sentences that pass ``check_text``; return (kept text, removed sentences)."""
+_NOTE_REF = re.compile(r"\s*[\[(](?:[DAQKST]\d+(?:\s*[,;]\s*)?)+[\])]")
+
+
+def filter_sentences(
+    text: str,
+    numbers: set[str],
+    people: list[str],
+    blob: str,
+    title: str,
+    *,
+    months: set[int] | None = None,
+    source: set[str] | None = None,
+) -> tuple[str, list[dict]]:
+    """Keep the sentences that pass ``check_text``; return (kept text, removed sentences).
+
+    ``months``: months the text may name. ``source``: word stems of the notes; a sentence
+    whose content none of them supports is removed."""
     kept: list[str] = []
     removed: list[dict] = []
-    for sent in split_sentences(text or ""):
+    # "[A1]": the model copies the ids of the notes; they mean nothing to the reader
+    for sent in split_sentences(_NOTE_REF.sub("", text or "").strip()):
         errs = check_text(sent, numbers, people, blob, title)
+        if months is not None and support.months_in(sent) - months:
+            errs.append("names a month that is not in the notes")
+        if source is not None:
+            missing = support.unsupported_words(sent, source)
+            if missing:
+                errs.append(f"not supported by the notes: {missing[:8]}")
         if errs:
             removed.append({"sentence": sent, "reasons": errs})
         else:
@@ -103,17 +135,14 @@ def _too_similar(a: str, b: str) -> bool:
     return len(ta & tb) / min(len(ta), len(tb)) >= 0.7
 
 
-def brief_problems(text: str, owners: list[str]) -> tuple[list[str], list[str]]:
-    """(blocking problems, soft warnings) of a spoken brief."""
-    words = len(re.findall(r"\w+", text))
-    errs = []
-    if words < 40 or words > 280:
-        errs.append(f"length is {words} words; write 120 to 200 words")
-    if re.search(r"[*#\[\]|]", text):
-        errs.append("contains markdown or symbols")
-    missing = [o for o in owners if fold(o) not in fold(text)]
-    soft = [f"does not mention the owners {missing}"] if missing else []
-    return errs, soft
+def _foreign_share(notes: dict, out_lang: str) -> float:
+    """Share of the note texts kept in another language than the minutes (a text replaced by
+    its quote). The words of a translated summary cannot be compared with them."""
+    texts = [it.get("text") or "" for key in ("decisions", "actions", "questions", "key_points") for it in notes.get(key) or []]
+    if not texts:
+        return 0.0
+    langs = [langmod.detect(t, None)[0] for t in texts]
+    return sum(1 for lang in langs if lang not in (None, out_lang)) / len(texts)
 
 
 def build_minutes(
@@ -131,17 +160,23 @@ def build_minutes(
     spoken = list(shares) or ([transcript["language"]] if transcript.get("language") else [])
 
     summary: str | None = None
-    brief_draft: str | None = None
     removed: list[dict] = []
     topics = notes.get("topics") or []
     method = notes.get("method", "rules")
-    if client is not None and settings.llm.enabled and method != "rules":
-        numbers, people, blob = _fact_pool(notes, ("decisions", "actions", "questions"))
+    item_keys = ("decisions", "actions", "questions", "key_points")
+    has_notes = any(notes.get(key) for key in item_keys)
+    # Without a single verified note there is nothing to summarise: a model asked to do it
+    # anyway writes plausible, invented content.
+    if client is not None and settings.llm.enabled and method != "rules" and has_notes:
+        numbers, people, blob = _fact_pool(notes, item_keys)
         numbers |= date_numbers(meta.get("started_at"))
         title = meta.get("title") or ""
+        checks: dict[str, Any] = {"months": _months_of(notes, item_keys, blob, meta.get("started_at"))}
+        if _foreign_share(notes, out_lang) <= 0.3:
+            checks["source"] = support.stems(" ".join([blob, title, meta.get("agenda") or "", " ".join(people), meta.get("glossary") or ""]))
         notes_lines = []
-        for key, label in (("decisions", "decision"), ("actions", "action"), ("questions", "question")):
-            for it in notes.get(key, []):
+        for key, label in (("decisions", "decision"), ("actions", "action"), ("questions", "question"), ("key_points", "key point")):
+            for it in notes.get(key) or []:
                 extra = ""
                 if label == "action":
                     extra = f" | owner: {it.get('owner') or 'null'} | due: {it.get('due') or 'null'}"
@@ -153,19 +188,6 @@ def build_minutes(
             for t in topics
             if t.get("segment_ids")
         ]
-        valid_ids = set(by_id)
-
-        def validator(data: dict) -> list[str]:
-            errs = []
-            kept, _ = filter_sentences(data["summary"], numbers, people, blob, title)
-            if not kept:
-                errs.append("every summary sentence mentions numbers or people that are not in the notes")
-            for i, t in enumerate(data["topics"]):
-                if t["first_segment_id"] not in valid_ids or t["last_segment_id"] not in valid_ids:
-                    errs.append(f"topics/{i}: unknown segment id")
-                elif t["first_segment_id"] > t["last_segment_id"]:
-                    errs.append(f"topics/{i}: first_segment_id > last_segment_id")
-            return errs
 
         try:
             result = client.generate(
@@ -175,42 +197,43 @@ def build_minutes(
                     "meeting_date": (meta.get("started_at") or "")[:10] or "unknown",
                     "agenda": meta.get("agenda") or "(none)",
                     "glossary": glossary.prompt_block(glossary.merged(settings.paths.data_dir, meta.get("glossary"))),
-                    "notes": "\n".join(notes_lines) or "(no decisions, actions or questions)",
+                    "notes": "\n".join(notes_lines),
                     "topics": "\n".join(topic_lines) or "(none)",
                     "output_language_name": OUTPUT_LANGUAGE_NAMES[out_lang],
                 },
-                validator=validator,
             )
-            summary, removed_summary = filter_sentences(result.data["summary"].strip(), numbers, people, blob, title)
+            kept, removed_summary = filter_sentences(result.data["summary"].strip(), numbers, people, blob, title, **checks)
+            summary = kept or None
             removed += [dict(r, part="summary") for r in removed_summary]
-            if result.data["topics"]:
-                topics = []
-                for t in sorted(result.data["topics"], key=lambda x: x["first_segment_id"]):
-                    t_summary, rem = filter_sentences((t.get("summary") or "").strip(), numbers, people, blob, title)
-                    removed += [dict(r, part="topic") for r in rem]
-                    if _too_similar(t_summary, summary):
-                        t_summary = ""  # a topic must not repeat the meeting summary
-                    topics.append(
-                        {
-                            "title": t["title"].strip(),
-                            "summary": t_summary,
-                            "segment_ids": [t["first_segment_id"], t["last_segment_id"]],
-                            "t_start": float(by_id[t["first_segment_id"]]["t_start"]),
-                            "t_end": float(by_id[t["last_segment_id"]]["t_end"]),
-                        }
-                    )
-            brief_raw = (result.data.get("brief") or "").strip()
-            if brief_raw:
-                brief_kept, rem = filter_sentences(brief_raw, numbers, people, blob + " " + summary, title)
-                removed += [dict(r, part="brief") for r in rem]
-                owners = [a["owner"] for a in notes.get("actions", []) if a.get("owner")]
-                errs, soft = brief_problems(brief_kept, owners)
-                if not errs:
-                    brief_draft = brief_kept
-                    if soft:
-                        log.info("brief: %s", "; ".join(soft))
+            written = []
+            for t in result.data["topics"]:
+                first, last = sorted((t["first_segment_id"], t["last_segment_id"]))
+                if first not in by_id or last not in by_id:
+                    log.info("topic dropped: unknown segment id in %s–%s", first, last)
+                    continue  # one wrong topic does not discard the others
+                t_title, rem_title = filter_sentences(t["title"].strip(), numbers, people, blob, title, months=checks["months"])
+                removed += [dict(r, part="topic") for r in rem_title]
+                if not t_title:
+                    continue
+                t_summary, rem = filter_sentences((t.get("summary") or "").strip(), numbers, people, blob, title, **checks)
+                removed += [dict(r, part="topic") for r in rem]
+                if support.is_generic(t_summary) or _too_similar(t_summary, summary or "") or _too_similar(t_summary, t_title):
+                    t_summary = ""  # nothing more than the title or the meeting summary
+                written.append(
+                    {
+                        "title": t_title,
+                        "summary": t_summary,
+                        "segment_ids": [first, last],
+                        "t_start": float(by_id[first]["t_start"]),
+                        "t_end": float(by_id[last]["t_end"]),
+                    }
+                )
+            if written:
+                topics = sorted(written, key=lambda x: x["segment_ids"][0])
             if removed:
                 warnings.append(encode("warn.sentences_removed", n=len(removed)))
+            if summary is None:
+                warnings.append("warn.summary_rules")
         except LLMError as exc:
             log.warning("minutes summary fell back to deterministic text: %s", exc)
             warnings.append(encode("warn.summary_rules"))
@@ -218,7 +241,7 @@ def build_minutes(
         if summary and _too_similar(t.get("summary") or "", summary):
             t["summary"] = ""
     if summary is None:
-        summary = deterministic_summary(notes, out_lang)
+        summary = deterministic_summary(notes, out_lang, segments)
 
     minutes = {
         "schema_version": 2,
@@ -235,6 +258,7 @@ def build_minutes(
         "decisions": notes.get("decisions", []),
         "action_items": notes.get("actions", []),
         "open_questions": notes.get("questions", []),
+        "key_points": notes.get("key_points", []),
         "status": "draft",
         "method": method,
         "model": notes.get("model"),
@@ -243,8 +267,6 @@ def build_minutes(
         "edited": False,
         "prompt": load_prompt("minutes", settings=settings).id if method != "rules" else None,
     }
-    if brief_draft:
-        minutes["brief_draft"] = brief_draft
     if removed:
         minutes["removed_sentences"] = removed
     errors = validation_errors("minutes", minutes)
@@ -253,44 +275,9 @@ def build_minutes(
     return minutes
 
 
-def build_brief_text(minutes: dict, settings: Settings, client: OllamaClient | None) -> tuple[str, list[str]]:
-    """Return (brief text, warnings)."""
-    warnings: list[str] = []
-    out_lang = minutes.get("output_language") or settings.app.output_language
-    if minutes.get("brief_draft") and not minutes.get("edited"):
-        return minutes["brief_draft"], warnings  # written and checked with the minutes (same call)
-    if client is not None and settings.llm.enabled and minutes.get("method") != "rules":
-        numbers, people, blob = _fact_pool(minutes, ("decisions", "action_items", "open_questions"))
-        numbers |= date_numbers(minutes.get("started_at"))
-        owners = [a["owner"] for a in minutes.get("action_items", []) if a.get("owner")]
-        full_blob = blob + " " + (minutes.get("summary") or "")
-        title = minutes.get("title") or ""
-
-        def validator(data: dict) -> list[str]:
-            kept, _ = filter_sentences(data["text"], numbers, people, full_blob, title)
-            errs, _soft = brief_problems(kept, owners)
-            return errs
-
-        lines = [f"Summary: {minutes.get('summary', '')}"]
-        for d in minutes.get("decisions", []):
-            lines.append(f"Decision: {d['text']}")
-        for a in minutes.get("action_items", []):
-            due = human_date(a["due"], out_lang) if a.get("due") else "no deadline stated"
-            lines.append(f"Action: {a['text']} | owner: {a.get('owner') or 'not stated'} | deadline: {due}")
-        for q in minutes.get("open_questions", []):
-            lines.append(f"Open question: {q['text']}")
-        try:
-            result = client.generate(
-                load_prompt("tts_brief"),
-                {"title": minutes.get("title") or "", "minutes": "\n".join(lines), "output_language_name": OUTPUT_LANGUAGE_NAMES[out_lang]},
-                validator=validator,
-            )
-            kept, _ = filter_sentences(result.data["text"].strip(), numbers, people, full_blob, title)
-            return kept, warnings
-        except LLMError as exc:
-            log.warning("brief fell back to deterministic text: %s", exc)
-            warnings.append(encode("warn.brief_rules"))
-    return deterministic_brief(minutes), warnings
+def build_brief_text(minutes: dict) -> str:
+    """Text read aloud: composed by code from the minutes as they are now, edits included."""
+    return compose_brief(minutes)
 
 
 def recompute_after_edit(minutes: dict) -> dict:

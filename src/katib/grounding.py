@@ -23,8 +23,9 @@ from datetime import date
 from difflib import SequenceMatcher
 from typing import Any
 
-from . import attribution, dates
-from .commitments import AGREEMENT, DISAGREE as _DISAGREE, HYPOTHESIS, PROPOSAL
+from . import attribution, commitments, dates, support
+from .commitments import AGREEMENT, ARABIC_QUESTION, DONE, FIRST_PERSON, HYPOTHESIS, PROPOSAL, QUESTION_WORDS, REQUEST, UNRESOLVED
+from .commitments import DISAGREE as _DISAGREE
 from .textnorm import Token, content_tokens, fold, numbers_in, tokens
 
 FUZZY_THRESHOLD = 0.82
@@ -231,15 +232,141 @@ def ground_items(raw_items: list[RawItem], ctx: GroundingContext) -> tuple[list[
 
         context_text = _context_text(ctx, match.segment_ids)
         if raw.kind == "action":
+            f = fold(match.text)
+            if DONE.search(f) and not FIRST_PERSON.search(f) and not REQUEST.search(f):
+                rejected.append({"kind": raw.kind, "text": raw.text, "quote": match.text, "reason": "already done, not a task"})
+                continue
             _verify_action(item, raw, match, ctx, context_text)
+            if HYPOTHESIS.search(f) and not FIRST_PERSON.search(f):
+                item["flags"].append("hypothesis")
+                item["confidence"] = "low"
         elif raw.kind == "decision":
             reason = _verify_decision(item, raw, match, ctx)
             if reason:
                 rejected.append({"kind": raw.kind, "text": raw.text, "quote": match.text, "reason": reason})
                 continue
+        else:
+            answered = _answered_by(match, ctx)
+            if answered:
+                rejected.append({"kind": raw.kind, "text": raw.text, "quote": match.text, "reason": f"answered in S{answered}"})
+                continue
+            if not _asks(match, ctx):
+                item["flags"].append("not_phrased_as_question")
+                item["confidence"] = "low"
         _verify_text(item, match, ctx, context_text)
         verified.append(item)
     return verified, rejected
+
+
+_YES_NO = re.compile(r"^\W*(yes|yeah|yep|no|nope|oui|non|si|ey|eyy|le|لا|ايه|نعم)\b")
+_YES_NO_QUESTION = re.compile(r"^\W*(do|did|does|are|is|have|has|can|could|should|will|est-ce|tu as|vous avez|c'est|هل)\b")
+
+
+def _asks(match: QuoteMatch, ctx: GroundingContext) -> bool:
+    text = match.text + " " + " ".join(ctx.index.by_id[s].get("text") or "" for s in match.segment_ids)
+    f = fold(text)
+    return "?" in text or bool(ARABIC_QUESTION.search(text) or UNRESOLVED.search(f) or QUESTION_WORDS.search(f))
+
+
+def _answered_by(match: QuoteMatch, ctx: GroundingContext) -> int | None:
+    """Segment that plainly answers a yes/no question right after it ("Did you send it?" …
+    "Yes, yesterday."), unless the matter is said to be unresolved in the next lines."""
+    pos = ctx.index.order.get(match.segment_ids[-1], -1)
+    following = ctx.segments[pos + 1 : pos + 3]
+    if pos < 0 or not following or any(UNRESOLVED.search(fold(s.get("text") or "")) for s in following):
+        return None
+    first = fold(following[0].get("text") or "")
+    if _YES_NO_QUESTION.search(fold(match.text)) and _YES_NO.search(first):
+        return following[0]["id"]
+    return None
+
+
+def drop_resolved_questions(items: list[dict]) -> tuple[list[dict], list[dict]]:
+    """A question followed closely by a verified decision or action about the same thing is
+    not open any more. Returns (items kept, rejected questions)."""
+    outcomes = [it for it in items if it["kind"] in ("decision", "action") and it["confidence"] != "low"]
+    kept, dropped = [], []
+    for item in items:
+        hit = None
+        if item["kind"] == "question":
+            last = max(item["evidence"]["segment_ids"])
+            asked = content_tokens(item["evidence"]["quote"]) | content_tokens(item["text"])
+            for out in outcomes:
+                first = min(out["evidence"]["segment_ids"])
+                said = content_tokens(out["evidence"]["quote"]) | content_tokens(out["text"])
+                if 0 < first - last <= 4 and len(asked & said) >= 2 and _overlap(asked, said) >= 0.5:
+                    hit = first
+                    break
+        if hit is None:
+            kept.append(item)
+        else:
+            dropped.append({"kind": "question", "text": item["text"], "quote": item["evidence"]["quote"], "reason": f"answered in S{hit}"})
+    return kept, dropped
+
+
+def ground_key_points(raw: list[dict], ctx: GroundingContext, items: list[dict], lang: str, limit: int = 12) -> tuple[list[dict], list[dict]]:
+    """Key points whose quote is in the transcript and whose text the quote supports.
+
+    When the point is written in the language of its quote its words are compared with the
+    passage; a translated point can only be checked on names and numbers (flag
+    ``translated``)."""
+    from . import language
+
+    kept: list[dict] = []
+    rejected: list[dict] = []
+    for point in raw:
+        text, quote = (point.get("text") or "").strip(), point.get("quote") or ""
+        match = ctx.index.find(quote, [point["segment_id"]] if point.get("segment_id") is not None else None)
+        reason = None
+        flags: list[str] = []
+        if match is None or not text:
+            reason = "quote not found in transcript"
+        else:
+            around = _context_text(ctx, match.segment_ids)
+            labels = {ctx.index.by_id[s].get("speaker") for s in match.segment_ids}
+            quoted_langs = {ctx.index.by_id[s].get("lang") for s in match.segment_ids}
+            if numbers_in(text) - numbers_in(around):
+                reason = "number not in the passage"
+            elif attribution.unsupported_people(text, [x for x in labels if x] + ["the speaker"], around, ctx.known_names):
+                reason = "person not in the passage"
+            elif quoted_langs <= {lang} and support.unsupported_words(text, around + " " + " ".join(x for x in labels if x)):
+                reason = "content not in the passage"
+            elif support.is_generic(text) and language.script_of(text) == "latin":
+                reason = "says nothing by itself"
+            elif not quoted_langs <= {lang}:
+                flags.append("translated")
+        if reason is None and match is not None:
+            mine = content_tokens(text)
+            segs = set(match.segment_ids)
+            for other in items + kept:
+                same_place = segs & set(other["evidence"]["segment_ids"])
+                shared = _overlap(mine, content_tokens(other["text"]))
+                if shared >= (0.5 if same_place else 0.8):
+                    reason = "repeats another item"
+                    break
+        if reason or match is None:
+            rejected.append({"kind": "key_point", "text": text, "quote": quote, "reason": reason or "quote not found in transcript"})
+            continue
+        kept.append(
+            {
+                "text": text,
+                "evidence": {
+                    "quote": match.text,
+                    "segment_ids": match.segment_ids,
+                    "t_start": match.t_start,
+                    "t_end": match.t_end,
+                    "speaker": match.speaker,
+                    "match": match.kind,
+                    "score": match.score,
+                },
+                "flags": flags,
+            }
+        )
+    kept.sort(key=lambda p: p["evidence"]["t_start"])
+    kept = kept[:limit]
+    for i, point in enumerate(kept, 1):
+        point["id"] = f"K{i}"
+    return kept, rejected
 
 
 def _cap(conf: str, cap: str) -> str:
@@ -327,6 +454,8 @@ def _verify_decision(item: dict, raw: RawItem, match: QuoteMatch, ctx: Grounding
     explicit = bool(_EXPLICIT.search(f))
     if HYPOTHESIS.search(f) and not explicit:
         return "hypothesis, not a decision"
+    if commitments.is_agenda(match.text) and not explicit:
+        return "opens an agenda point, not a decision"
     if "?" in match.text and not support and not explicit:
         return "question, not a decision"
     if re.search(r"\b(let'?s|on va|we should|on pourrait|je propose)\b", f) and not support and not explicit:
@@ -403,6 +532,12 @@ def relation(a: dict, b: dict) -> str | None:
         return None
     jacc = len(ta & tb) / len(ta | tb)
     if a["kind"] == "action":
+        # "Can you send me the draft?" "Sure, I'll do it." is one task, not two.
+        late = b if a["evidence"]["t_start"] <= b["evidence"]["t_start"] else a
+        early = a if late is b else b
+        if gap <= 1 and commitments.is_bare_acceptance(late["evidence"]["quote"]) and not commitments.is_bare_acceptance(early["evidence"]["quote"]):
+            if not early.get("owner") or not late.get("owner") or attribution.same_person(early.get("owner"), late.get("owner")) or _request_answered_by_voice(a, b):
+                return "acceptance"
         same_owner = (
             a.get("owner") is None
             or b.get("owner") is None

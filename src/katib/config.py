@@ -66,8 +66,8 @@ class LLMConfig:
     keep_alive: str = "30m"  # Ollama keeps the model loaded between meetings
     retries: int = 1
     max_output_tokens: int = 1800  # upper bound of one answer (num_predict)
-    extract_prompt: str = "v4"  # version of prompts/extract_notes.<v>.md (v3 = previous, longer answers)
-    minutes_prompt: str = "v4"  # version of prompts/minutes.<v>.md
+    extract_prompt: str = "v5"  # version of prompts/extract_notes.<v>.md (v4 = without key points, v3 = longer answers)
+    minutes_prompt: str = "v5"  # version of prompts/minutes.<v>.md
 
 
 @dataclass(frozen=True)

@@ -11,10 +11,12 @@ Paths stored on disk are always relative to the meeting folder.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import sqlite3
 import threading
+import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -23,11 +25,12 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .config import Settings, get_settings
-from .i18n import t
+from .i18n import LocalizedError, t
 from .schema import validation_errors
-from .util import log, now_iso, read_json, slugify, write_json, write_text
+from .textnorm import fold
+from .util import log, now_iso, read_json, rename_folder, slugify, write_json, write_text
 
-DB_VERSION = 2
+DB_VERSION = 3  # 3: accent-folded search columns, source_hash
 ARTIFACTS = (
     "audio.wav",
     "transcript.json",
@@ -69,10 +72,21 @@ NEW_COLUMNS = {
     "legacy": "INTEGER DEFAULT 0",
     "method": "TEXT",
     "folder_mtime": "REAL",
+    "search_text": "TEXT",
+    "source_hash": "TEXT",
 }
+BUSY_STATUSES = ("transcribing", "processing")
+VERSIONED = ("transcript.json", "notes.json", "minutes.json", "minutes.md", "brief.txt")
+KEEP_VERSIONS = 5  # automatic copies kept per meeting; a copy holding corrections is never removed
+_TRASH_RE = re.compile(r"^(?P<id>.+)--(?P<ts>\d{14})(?:-\d+)?$")
+_VERSION_RE = re.compile(r"^\d{8}-\d{6}(-\d+)?$")
 
 
 class MeetingNotFound(KeyError):
+    pass
+
+
+class StorageError(LocalizedError):
     pass
 
 
@@ -106,6 +120,7 @@ class Storage:
         self.paths = self.settings.paths
         self.paths.ensure()
         self._lock = threading.RLock()
+        self.edits = threading.RLock()  # one correction of the minutes at a time (read, change, write)
         self._migrate()
 
     # ------------------------------------------------------------------ db
@@ -169,7 +184,12 @@ class Storage:
             job_cols = {r["name"] for r in conn.execute("PRAGMA table_info(jobs)")}
             if "detail" not in job_cols:
                 conn.execute("ALTER TABLE jobs ADD COLUMN detail TEXT NOT NULL DEFAULT '{}'")
+            seg_cols = {r["name"] for r in conn.execute("PRAGMA table_info(segments)")}
+            if "folded" not in seg_cols:
+                conn.execute("ALTER TABLE segments ADD COLUMN folded TEXT")
             if version < DB_VERSION:
+                # the index is rebuilt from the meeting folders at the next sync
+                conn.execute("UPDATE meetings SET folder_mtime=NULL")
                 conn.execute(f"PRAGMA user_version={DB_VERSION}")
 
     # ------------------------------------------------------------- folders
@@ -244,6 +264,16 @@ class Storage:
         write_json(folder / "meta.json", meta)
         self.index_meeting(mid)
         return mid
+
+    def discard_new(self, meeting_id: str) -> None:
+        """Remove a meeting folder created a moment ago whose import failed (it holds no
+        transcript and no recording; anything else is left alone)."""
+        folder = self.meeting_dir(meeting_id)
+        if any((folder / name).exists() for name in ("audio.wav", "transcript.json", "minutes.json")):
+            return
+        shutil.rmtree(folder, ignore_errors=True)
+        with self._lock, self.db() as conn:
+            conn.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
 
     # ----------------------------------------------------------- artifacts
     def load_meta(self, meeting_id: str) -> dict:
@@ -355,7 +385,7 @@ class Storage:
     def rename_meeting(self, meeting_id: str, title: str) -> dict:
         title = title.strip()
         if not title:
-            raise ValueError("title must not be empty")
+            raise StorageError("err.empty_title")
         meta = self.update_meta(meeting_id, title=title)
         minutes_path = self.meeting_dir(meeting_id) / "minutes.json"
         raw = read_json(minutes_path)
@@ -385,24 +415,41 @@ class Storage:
                     p["name"] = mapping[p["name"]]
             self.save_meta(meeting_id, meta)
 
+            from .attribution import is_voice_label
+
+            # "Pers A" also appears inside the sentences; real names there are left as said
+            labels = {old: new for old, new in mapping.items() if is_voice_label(old)}
+            pattern = re.compile("|".join(rf"\b{re.escape(old)}\b" for old in labels)) if labels else None
+
+            def in_text(value: Any) -> Any:
+                return pattern.sub(lambda m: labels[m.group(0)], value) if pattern and isinstance(value, str) else value
+
             def rename_items(doc: dict, keys: tuple[str, ...]) -> None:
+                if "summary" in doc:
+                    doc["summary"] = in_text(doc["summary"])
+                for topic in doc.get("topics") or []:
+                    for f in ("title", "summary"):
+                        if f in topic:
+                            topic[f] = in_text(topic[f])
                 for key in keys:
                     for item in doc.get(key, []) or []:
+                        item["text"] = in_text(item.get("text"))
                         for field in ("owner", "requested_by", "recipient"):
                             if item.get(field) in mapping:
                                 item[field] = mapping[item[field]]
                         ev = item.get("evidence") or {}
                         if ev.get("speaker") in mapping:
                             ev["speaker"] = mapping[ev["speaker"]]
-                        item["mentioned"] = [mapping.get(m, m) for m in item.get("mentioned", []) or []]
+                        if item.get("mentioned"):
+                            item["mentioned"] = [mapping.get(m, m) for m in item.get("mentioned", []) or []]
 
             notes = read_json(self.meeting_dir(meeting_id) / "notes.json")
             if notes and notes.get("schema_version") == 2:
-                rename_items(notes, ("decisions", "actions", "questions"))
+                rename_items(notes, ("decisions", "actions", "questions", "key_points"))
                 self.save_notes(meeting_id, notes)
             raw = read_json(self.meeting_dir(meeting_id) / "minutes.json")
             if raw and raw.get("schema_version") == 2:
-                rename_items(raw, ("decisions", "action_items", "open_questions"))
+                rename_items(raw, ("decisions", "action_items", "open_questions", "key_points"))
                 for p in raw.get("participants", []):
                     if p.get("name") in mapping:
                         p["name"] = mapping[p["name"]]
@@ -411,16 +458,163 @@ class Storage:
                 self.save_minutes(meeting_id, raw, render_minutes_markdown(raw))
             return meta
 
+    # ------------------------------------------------------------ versions
+    def save_version(self, meeting_id: str, reason: str) -> str | None:
+        """Copy the current texts to ``versions/<time>/`` before they are written again, so a
+        new run never erases a correction made by hand. Returns the version id."""
+        folder = self.require(meeting_id)
+        minutes = read_json(folder / "minutes.json")
+        transcript_path = folder / "transcript.json"
+        if minutes is None and not transcript_path.exists():
+            return None
+        base = datetime.now().strftime("%Y%m%d-%H%M%S")
+        root = folder / "versions"
+        vid, n = base, 2
+        while (root / vid).exists():
+            vid, n = f"{base}-{n}", n + 1
+        target = root / vid
+        target.mkdir(parents=True)
+        for name in VERSIONED:
+            if (folder / name).exists():
+                shutil.copy2(folder / name, target / name)
+        meta = self.load_meta(meeting_id)
+        edited = bool(minutes and (minutes.get("edited") or minutes.get("status") == "reviewed"))
+        write_json(
+            target / "version.json",
+            {
+                "id": vid,
+                "saved_at": now_iso(),
+                "reason": reason,
+                "edited": edited,
+                "reviewed": bool(minutes and minutes.get("status") == "reviewed"),
+                "method": (minutes or {}).get("method"),
+                "generated_at": (minutes or {}).get("generated_at"),
+                "participants": meta.get("participants") or [],
+                "counts": [len((minutes or {}).get(k) or []) for k in ("decisions", "action_items", "open_questions")],
+            },
+        )
+        automatic = [v for v in self.list_versions(meeting_id) if not v.get("edited")]
+        for old in automatic[KEEP_VERSIONS:]:
+            shutil.rmtree(root / old["id"], ignore_errors=True)
+        return vid
+
+    def list_versions(self, meeting_id: str) -> list[dict]:
+        root = self.require(meeting_id) / "versions"
+        if not root.is_dir():
+            return []
+        found = [read_json(p / "version.json") for p in root.iterdir() if p.is_dir() and _VERSION_RE.match(p.name)]
+        return sorted((v for v in found if isinstance(v, dict) and v.get("id")), key=lambda v: v["id"], reverse=True)
+
+    def restore_version(self, meeting_id: str, version_id: str) -> None:
+        """Put a saved version back; the texts it replaces are saved first."""
+        folder = self.require(meeting_id)
+        source = folder / "versions" / version_id
+        if not _VERSION_RE.match(version_id or "") or not (source / "version.json").exists():
+            raise StorageError("err.version_not_found")
+        info = read_json(source / "version.json") or {}
+        self.save_version(meeting_id, "restore")
+        for name in VERSIONED:
+            if (source / name).exists():
+                write_text(folder / name, (source / name).read_text(encoding="utf-8"))
+            else:
+                (folder / name).unlink(missing_ok=True)
+        self.update_meta(meeting_id, participants=info.get("participants") or [], brief_audio_stale=True, status="ready" if (folder / "minutes.json").exists() else "transcribed")
+
+    # --------------------------------------------------------------- trash
     def delete_meeting(self, meeting_id: str) -> Path:
-        """Move the folder to data/trash (recoverable) and drop it from the index."""
+        """Move the folder to data/trash (recoverable) and drop it from the index.
+
+        The move is one rename: it happens entirely or not at all. (``shutil.move`` falls back
+        to copy + delete, which on Windows leaves half a meeting behind when a file is open.)"""
         folder = self.require(meeting_id)
         self.paths.trash_dir.mkdir(parents=True, exist_ok=True)
-        target = self.paths.trash_dir / f"{meeting_id}--{datetime.now().strftime('%Y%m%d%H%M%S')}"
-        shutil.move(str(folder), str(target))
+        base = f"{meeting_id}--{datetime.now().strftime('%Y%m%d%H%M%S')}"
+        target, n = self.paths.trash_dir / base, 2
+        while target.exists():
+            target, n = self.paths.trash_dir / f"{base}-{n}", n + 1
+        try:
+            rename_folder(folder, target)
+        except PermissionError as exc:
+            raise StorageError("err.meeting_in_use") from exc
         with self._lock, self.db() as conn:
             conn.execute("DELETE FROM segments WHERE meeting_id=?", (meeting_id,))
             conn.execute("DELETE FROM meetings WHERE id=?", (meeting_id,))
         return target
+
+    def list_trash(self) -> list[dict]:
+        """Deleted meetings that can be put back, most recently deleted first."""
+        if not self.paths.trash_dir.is_dir():
+            return []
+        out = []
+        for p in self.paths.trash_dir.iterdir():
+            m = _TRASH_RE.match(p.name)
+            if not p.is_dir() or not m:
+                continue
+            meta = read_json(p / "meta.json") or {}
+            out.append(
+                {
+                    "name": p.name,
+                    "meeting_id": m["id"],
+                    "title": meta.get("title") or m["id"],
+                    "started_at": meta.get("started_at"),
+                    "duration_s": meta.get("duration_s"),
+                    "deleted_at": datetime.strptime(m["ts"], "%Y%m%d%H%M%S").isoformat(),
+                    "size_mb": round(sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) / 1e6, 1),
+                }
+            )
+        return sorted(out, key=lambda x: x["deleted_at"], reverse=True)
+
+    def restore_meeting(self, name: str) -> str:
+        """Bring a deleted meeting back to the library (under a free id if its own was reused)."""
+        m = _TRASH_RE.match(name or "")
+        source = self.paths.trash_dir / (name or "?")
+        if not m or source.parent != self.paths.trash_dir or not source.is_dir():
+            raise StorageError("err.trash_not_found")
+        mid, n = m["id"], 2
+        while self.meeting_dir(mid).exists():
+            mid, n = f"{m['id']}-{n}", n + 1
+        rename_folder(source, self.meeting_dir(mid))
+        if mid != m["id"]:
+            meta = read_json(self.meeting_dir(mid) / "meta.json") or {}
+            meta["meeting_id"] = mid
+            write_json(self.meeting_dir(mid) / "meta.json", meta)
+        self.index_meeting(mid)
+        return mid
+
+    # -------------------------------------------------------------- status
+    def settle_status(self, meeting_id: str, error: str | None = None) -> str:
+        """Status of a meeting whose processing stopped (cancelled, or Katib was closed):
+        what its files really contain, so that it can be opened and continued."""
+        folder = self.require(meeting_id)
+        if (folder / "minutes.json").exists():
+            status = "ready"
+        elif (folder / "transcript.json").exists():
+            status = "transcribed"
+        else:
+            status = "interrupted"
+        self.update_meta(meeting_id, status=status, last_error=error)
+        return status
+
+    def settle_interrupted(self) -> list[str]:
+        """At startup nothing is running: repair the meetings left "transcribing" or
+        "processing" by a crash, a power cut or a closed window."""
+        with self.db() as conn:
+            marks = ",".join("?" for _ in BUSY_STATUSES)
+            ids = [r["id"] for r in conn.execute(f"SELECT id FROM meetings WHERE status IN ({marks})", BUSY_STATUSES)]
+        done = []
+        for mid in ids:
+            try:
+                self.settle_status(mid, "err.interrupted")
+                done.append(mid)
+            except (MeetingNotFound, OSError) as exc:
+                log.warning("could not repair the status of %s: %s", mid, exc)
+        return done
+
+    def find_by_hash(self, digest: str) -> dict | None:
+        """A meeting already imported from the same file."""
+        with self.db() as conn:
+            row = conn.execute("SELECT * FROM meetings WHERE source_hash=? ORDER BY created_at DESC LIMIT 1", (digest,)).fetchone()
+        return _row_to_summary(row) if row else None
 
     # --------------------------------------------------------------- index
     def index_meeting(self, meeting_id: str) -> None:
@@ -476,6 +670,8 @@ class Storage:
             "legacy": legacy,
             "method": method,
             "folder_mtime": _folder_mtime(folder),
+            "search_text": fold(" \n ".join([title, *speakers, *_minutes_texts(minutes_raw)])),
+            "source_hash": meta.get("source_hash"),
         }
         cols = ", ".join(row)
         placeholders = ", ".join("?" for _ in row)
@@ -487,9 +683,9 @@ class Storage:
             )
             conn.execute("DELETE FROM segments WHERE meeting_id=?", (meeting_id,))
             conn.executemany(
-                "INSERT INTO segments (meeting_id, seg_id, t_start, t_end, speaker, lang, text) VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO segments (meeting_id, seg_id, t_start, t_end, speaker, lang, text, folded) VALUES (?,?,?,?,?,?,?,?)",
                 [
-                    (meeting_id, int(s["id"]), float(s.get("t_start", s.get("start")) or 0.0), float(s.get("t_end", s.get("end")) or 0.0), s.get("speaker"), s.get("lang"), s.get("text", ""))
+                    (meeting_id, int(s["id"]), float(s.get("t_start", s.get("start")) or 0.0), float(s.get("t_end", s.get("end")) or 0.0), s.get("speaker"), s.get("lang"), s.get("text", ""), fold(s.get("text") or ""))
                     for s in segments
                     if isinstance(s, dict) and "id" in s
                 ],
@@ -526,15 +722,22 @@ class Storage:
         clauses = []
         if not include_tests:
             clauses.append("COALESCE(is_test,0)=0")
-        if query:
-            clauses.append("(title LIKE ? OR id IN (SELECT meeting_id FROM segments WHERE text LIKE ?))")
-            args += [f"%{query}%", f"%{query}%"]
+        words = fold(query or "").split()
+        for word in words:  # every word must be somewhere in the meeting; accents and case do not matter
+            clauses.append("(instr(search_text, ?) OR id IN (SELECT meeting_id FROM segments WHERE instr(folded, ?)))")
+            args += [word, word]
         if clauses:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY COALESCE(started_at, created_at) DESC LIMIT ?"
         args.append(limit)
         with self.db() as conn:
-            return [_row_to_summary(r) for r in conn.execute(sql, args)]
+            out = [_row_to_summary(r) for r in conn.execute(sql, args)]
+            if words:
+                marks = " AND ".join("instr(folded, ?)" for _ in words)
+                for m in out:
+                    hits = conn.execute(f"SELECT t_start, text FROM segments WHERE meeting_id=? AND {marks} ORDER BY seg_id LIMIT 1", (m["id"], *words)).fetchone()
+                    m["match"] = dict(hits) if hits else None
+            return out
 
     def get_summary(self, meeting_id: str) -> dict:
         with self.db() as conn:
@@ -613,6 +816,17 @@ class Storage:
             return cur.rowcount
 
 
+def _minutes_texts(minutes: dict | None) -> list[str]:
+    if not isinstance(minutes, dict):
+        return []
+    texts = [str(minutes.get("summary") or "")]
+    for key in ("topics", "decisions", "action_items", "open_questions", "key_points"):
+        for item in minutes.get(key) or []:
+            if isinstance(item, dict):
+                texts += [str(item.get(f) or "") for f in ("title", "summary", "text", "task", "owner")]
+    return [t for t in texts if t]
+
+
 def _folder_mtime(folder: Path) -> float:
     try:
         return max((p.stat().st_mtime for p in folder.iterdir() if p.is_file()), default=folder.stat().st_mtime)
@@ -622,7 +836,7 @@ def _folder_mtime(folder: Path) -> float:
 
 def _row_to_summary(row: sqlite3.Row) -> dict:
     d = dict(row)
-    for key in ("transcript_json", "minutes_json", "folder_mtime"):
+    for key in ("transcript_json", "minutes_json", "folder_mtime", "search_text", "source_hash"):
         d.pop(key, None)
     d["languages"] = json.loads(d.get("languages") or "{}")
     d["speakers"] = json.loads(d.get("speakers") or "[]")

@@ -18,7 +18,7 @@ from .config import get_settings
 DEFAULT_VERSION = "v2"
 # Current version of each prompt. Older files stay in prompts/ for traceability
 # (minutes.json records the prompt id that produced it).
-CURRENT = {"minutes": "v4", "extract_notes": "v4"}
+CURRENT = {"minutes": "v5", "extract_notes": "v5", "qa_grounded": "v3"}
 
 
 class PromptError(ValueError):

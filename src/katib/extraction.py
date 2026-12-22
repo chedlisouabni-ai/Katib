@@ -17,11 +17,11 @@ from datetime import date
 from typing import Callable
 
 from . import commitments, fallback, glossary, grounding, perf
-from .chunking import chunk_segments, format_transcript
+from .chunking import chunk_segments, format_transcript, split_chunk
 from .config import OUTPUT_LANGUAGE_NAMES, Settings
 from .i18n import encode
 from .grounding import GroundingContext, RawItem
-from .llm import LLMError, OllamaClient
+from .llm import LLMError, LLMTruncated, OllamaClient
 from .prompts import load_prompt
 from .schema import validation_errors
 from .util import log, now_iso, parse_iso
@@ -43,10 +43,10 @@ def known_names(meta: dict, segments: list[dict], entries: list | None = None) -
 
 def chunk_chars_for(settings: Settings) -> int:
     """Transcript characters per model call so that prompt + answer fit in the context
-    (~1 200 tokens of instructions, up to ~1 500 tokens of answer)."""
+    (~1 500 tokens of instructions, up to ~1 500 tokens of answer)."""
     from .llm import effective_num_ctx
 
-    budget = int((effective_num_ctx(settings.llm) - 2900) * 2.6)
+    budget = int((effective_num_ctx(settings.llm) - 3000) * 2.6)
     return max(1500, min(settings.app.chunk_chars, budget))
 
 
@@ -58,19 +58,20 @@ def _participants_line(names: set[str], segments: list[dict]) -> str:
     return ", ".join(sorted(names)) + note
 
 
-def _chunk_validator(ids: set[int]) -> Callable[[dict], list[str]]:
-    def check(data: dict) -> list[str]:
-        errors = []
-        for i, item in enumerate(data.get("items", [])):
-            bad = [s for s in item.get("segment_ids", []) if s not in ids]
-            if bad:
-                errors.append(f"items/{i}/segment_ids: {bad} are not segment ids of this excerpt")
-        for i, t in enumerate(data.get("topics", [])):
-            if t["first_segment_id"] not in ids or t["last_segment_id"] not in ids:
-                errors.append(f"topics/{i}: segment ids must come from this excerpt")
-        return errors
+MIN_WORDS_FOR_MODEL = 4  # "OK, thanks." holds nothing to extract
 
-    return check
+
+def _clean_answer(data: dict, ids: set[int]) -> dict:
+    """Drop only what is wrong in an answer: a segment id outside the excerpt is a hint less
+    (the quote is searched in the whole transcript anyway), a topic without valid bounds is
+    removed. Asking the model again would cost a full answer for one bad number."""
+    for item in data.get("items", []):
+        item["segment_ids"] = [s for s in item.get("segment_ids", []) if s in ids]
+    data["topics"] = [t for t in data.get("topics", []) if t["first_segment_id"] in ids and t["last_segment_id"] in ids]
+    for point in data.get("key_points", []):
+        if point.get("segment_id") not in ids:
+            point["segment_id"] = None
+    return data
 
 
 def build_notes(
@@ -93,6 +94,7 @@ def build_notes(
     warnings: list[str] = []
     raw: list[RawItem] = []
     topics_raw: list[dict] = []
+    points_raw: list[dict] = []
     dropped: list[dict] = []
     used_llm = used_rules = False
 
@@ -107,12 +109,21 @@ def build_notes(
             warnings.append(encode("warn.ollama_unavailable_rules", error=exc))
             use_llm = False
 
+    enough_words = sum(len((s.get("text") or "").split()) for s in segments) >= MIN_WORDS_FOR_MODEL
+    if use_llm and not enough_words:
+        use_llm = False  # nothing to analyse; not a degraded mode, so no warning
+
     chunks = chunk_segments(segments, settings.app.chunk_seconds, chunk_chars_for(settings) if use_llm else settings.app.chunk_chars)
     prompt = load_prompt("extract_notes", settings=settings) if use_llm else None
     quote_index = grounding.TranscriptIndex(segments)
     t_extract = time.perf_counter()
-    for n, chunk in enumerate(chunks):
-        progress(n / max(1, len(chunks)), f"extraction:{n}/{len(chunks)}")  # windows finished / total
+    queue = list(chunks)
+    n = -1
+    while queue:
+        chunk = queue.pop(0)
+        n += 1
+        total = n + 1 + len(queue)
+        progress(n / total, f"extraction:{n}/{total}")  # windows finished / total
         chunk_ids = {s["id"] for s in chunk.segments}
         chunk_cands = [c for c in cands if c.segment_id in chunk_ids]
         if use_llm and prompt is not None:
@@ -127,7 +138,17 @@ def build_notes(
                 "output_language_name": OUTPUT_LANGUAGE_NAMES[out_lang],
             }
             try:
-                result = client.generate(prompt, values, validator=_chunk_validator(chunk_ids))
+                result = client.generate(prompt, values)
+            except LLMTruncated:
+                if len(chunk.segments) >= 4:  # too much to say about this window: two smaller ones
+                    queue[:0] = split_chunk(chunk)
+                    n -= 1
+                    continue
+                warnings.append(encode("warn.chunk_failed", n=n + 1, error="answer too long"))
+                raw.extend(fallback.candidates_to_raw_items(chunk_cands))
+                topics_raw.extend(fallback.topics(chunk.segments, out_lang))
+                used_rules = True
+                continue
             except LLMError as exc:
                 log.warning("chunk %d: model failed, using rules: %s", n, exc)
                 warnings.append(encode("warn.chunk_failed", n=n + 1, error=exc))
@@ -136,7 +157,8 @@ def build_notes(
                 used_rules = True
                 continue
             used_llm = True
-            data = result.data
+            data = _clean_answer(result.data, chunk_ids)
+            points_raw.extend(data.get("key_points", []))
             for it in data["items"]:
                 raw.append(
                     RawItem(
@@ -186,8 +208,12 @@ def build_notes(
         ctx = GroundingContext(segments, mdate, names)
         verified, rejected = grounding.ground_items(raw, ctx)
         merged = grounding.dedupe(verified)
+        merged, resolved = grounding.drop_resolved_questions(merged)
+        rejected += resolved
         grounding.tidy_unknown_subject(merged, out_lang)
         by_kind = grounding.assign_ids(merged)
+        key_points, bad_points = grounding.ground_key_points(points_raw, ctx, merged, out_lang)
+        rejected += bad_points
 
     by_id = {s["id"]: s for s in segments}
     topics = []
@@ -197,7 +223,7 @@ def build_notes(
             topics.append({**t, "t_start": float(by_id[a]["t_start"]), "t_end": float(by_id[b]["t_end"])})
 
     method = "mixed" if used_llm and used_rules else ("llm" if used_llm else "rules")
-    if method == "rules":
+    if method == "rules" and enough_words:
         warnings.append(encode("warn.rules_only"))
     notes = {
         "schema_version": 2,
@@ -208,12 +234,13 @@ def build_notes(
         "prompt": prompt.id if used_llm and prompt is not None else None,
         "output_language": out_lang,
         **by_kind,
+        "key_points": key_points,
         "topics": topics,
         "rejected": rejected,
         "dropped_candidates": dropped,
         "stats": {
             "segments": len(segments),
-            "chunks": len(chunks),
+            "chunks": n + 1,
             "candidates": len(cands),
             "raw_items": len(raw),
             "verified": len(verified),

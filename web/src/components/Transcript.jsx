@@ -7,6 +7,9 @@ import { buildIndex, locate } from "../wordsync.js";
 import { CopyButton, EmptyState } from "./common.jsx";
 import { usePlayer } from "./Player.jsx";
 
+/** Lower case without accents, so "reunion" finds "Réunion". */
+const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /**
  * Transcript synced with the original recording: the word being heard is highlighted,
  * the line follows the audio, a click on a word plays from that word and a click on a
@@ -25,12 +28,12 @@ export default function TranscriptView({ result, focusTime }) {
   const index = useMemo(() => buildIndex(segments), [segments]);
   const hasAudio = Boolean(player?.src);
 
-  const needle = query.trim().toLowerCase();
+  const needle = fold(query.trim());
   const visible = useMemo(
     () =>
       segments
         .map((s, i) => ({ s, i }))
-        .filter(({ s }) => !needle || `${s.text} ${s.text_original || ""} ${s.text_raw || ""} ${s.speaker || ""}`.toLowerCase().includes(needle)),
+        .filter(({ s }) => !needle || fold(`${s.text} ${s.text_original || ""} ${s.text_raw || ""} ${s.speaker || ""}`).includes(needle)),
     [segments, needle],
   );
 
@@ -100,7 +103,7 @@ export default function TranscriptView({ result, focusTime }) {
             </button>
           ) : null}
           <CopyButton text={result.transcript_text} label={t("ui.transcript.copy")} />
-          <span className="line-count">{t("ui.transcript.segments", { n: segments.length })}</span>
+          <span className="line-count">{needle ? t("ui.transcript.found", { n: visible.length, total: segments.length }) : t("ui.transcript.segments", { n: segments.length })}</span>
         </div>
       </div>
       {hasAudio ? <p className="transcript-hint">{t("ui.transcript.hint")}</p> : <p className="transcript-hint">{t("ui.transcript.no_audio")}</p>}
@@ -137,7 +140,12 @@ const Line = memo(function Line({ seg, index, hasAudio, onSeek }) {
         {formatTimestamp(seg.t_start)}
       </button>
       <div className="transcript-body">
-        {seg.speaker ? <strong className="transcript-speaker">{seg.speaker}</strong> : null}
+        {seg.speaker ? (
+          <strong className={`transcript-speaker${seg.speaker_uncertain ? " is-unsure" : ""}`} title={seg.speaker_uncertain ? t("ui.transcript.unsure_voice") : undefined}>
+            {seg.speaker}
+            {seg.speaker_uncertain ? " ?" : ""}
+          </strong>
+        ) : null}
         <span className="transcript-text">
           {words.length && hasAudio
             ? words.map((w, wi) => (

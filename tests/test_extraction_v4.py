@@ -27,9 +27,9 @@ V4_ANSWER = {
 }
 
 
-def test_v4_is_the_default_and_v3_stays_selectable(settings):
-    assert load_prompt("extract_notes").id == "extract_notes.v4"
-    assert load_prompt("minutes").id == "minutes.v4"
+def test_v5_is_the_default_and_older_prompts_stay_selectable(settings):
+    assert load_prompt("extract_notes").id == "extract_notes.v5"
+    assert load_prompt("minutes").id == "minutes.v5"
     set_settings(settings.with_overrides(llm={"extract_prompt": "v3", "minutes_prompt": "v3"}))
     assert load_prompt("extract_notes").id == "extract_notes.v3"
     assert load_prompt("minutes").id == "minutes.v3"
@@ -41,7 +41,7 @@ def test_v4_schema_accepts_the_short_answer_that_v3_refused():
 
 
 def test_v4_prompt_asks_for_a_shorter_answer(settings):
-    p = load_prompt("extract_notes")
+    p = load_prompt("extract_notes", "v4")
     assert p.output_schema == "llm/extract_output_v4"
     system, _ = p.render(**{k: "x" for k in p.placeholders()})
     assert "ONLY the candidates that are NOT" in system
@@ -87,7 +87,7 @@ def test_minutes_prompt_gets_segments_and_titles_only(llm_settings, unnamed_demo
 
     def minutes(payload):
         seen["user"] = user_message(payload)
-        return {"summary": "Le workshop est déplacé au 5 décembre. On se revoit mercredi prochain à 18h.", "topics": [], "brief": ""}
+        return {"summary": "Le workshop est déplacé au 5 décembre. On se revoit mercredi prochain à 18h.", "topics": []}
 
     fake = FakeOllama(extract=V4_ANSWER, minutes=minutes)
     meta = dict(demo_meta, output_language="fr")
@@ -95,7 +95,7 @@ def test_minutes_prompt_gets_segments_and_titles_only(llm_settings, unnamed_demo
     m = summarize.build_minutes(notes, unnamed_demo, meta, llm_settings, fake.client(llm_settings))
     assert "| segment: S2" in seen["user"]
     assert "- S0–S16: Organisation du workshop\n" in seen["user"] + "\n"
-    assert m["prompt"] == "minutes.v4"
+    assert m["prompt"] == "minutes.v5"
     # the invented 18 h is removed, the verified sentence is kept
     assert m["summary"] == "Le workshop est déplacé au 5 décembre."
     assert any("18" in r["sentence"] for r in m["removed_sentences"])

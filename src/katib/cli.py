@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import __version__, i18n
 from .config import ConfigError, SUPPORTED_OUTPUT_LANGUAGES, SUPPORTED_SPOKEN_LANGUAGES, get_settings
-from .util import fmt_duration, fmt_ts, script_cmd, setup_logging, utf8_console, venv_cmd
+from .util import FileLock, fmt_duration, fmt_ts, log_to_file, read_json, script_cmd, setup_logging, utf8_console, venv_cmd, write_json
 
 OK, BAD, WARN = "✓", "✗", "!"
 
@@ -431,14 +431,72 @@ def cmd_ui(args: argparse.Namespace) -> int:
     port = args.port or s.server.port
     if not (s.paths.webui_dir / "index.html").exists():
         print(f"{WARN} " + _("cli.webui_not_built", cmd=script_cmd("build_web")))
-    print(f"Katib : http://{host}:{port}")
+
+    # One server per data folder: a second one would take the first one's running jobs for
+    # leftovers of a crash.
+    lock = FileLock(s.paths.data_dir / "server.lock")
+    address = s.paths.data_dir / "server.json"
+    if not lock.acquire():
+        url = (read_json(address) or {}).get("url") or f"http://{host}:{port}"
+        print(_("cli.ui.already_running", url=url))
+        if args.open:
+            import webbrowser
+
+            webbrowser.open(url)
+        return 0
+    if not port_free(host, port):
+        if args.port:
+            print(f"{BAD} " + _("cli.ui.port_busy", port=port))
+            return 1
+        busy, port = port, next((p for p in range(port + 1, port + 30) if port_free(host, p)), 0)
+        if not port:
+            print(f"{BAD} " + _("cli.ui.port_busy", port=busy))
+            return 1
+        print(f"{WARN} " + _("cli.ui.port_moved", busy=busy, port=port))
+    url = f"http://{host}:{port}"
+    write_json(address, {"url": url})
+    log_to_file(s.paths.data_dir / "logs")
+    print(f"Katib : {url}")
     if args.open:
         import threading
         import webbrowser
 
-        threading.Timer(1.5, lambda: webbrowser.open(f"http://{host}:{port}")).start()
-    uvicorn.run(create_app(s), host=host, port=port, log_level="warning")
+        threading.Thread(target=lambda: wait_until_up(host, port) and webbrowser.open(url), daemon=True).start()
+    try:
+        uvicorn.run(create_app(s), host=host, port=port, log_level="warning")
+    finally:
+        address.unlink(missing_ok=True)
+        lock.release()
     return 0
+
+
+def port_free(host: str, port: int) -> bool:
+    import socket
+
+    with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as sock:
+        if sys.platform != "win32":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((host, port))
+        except OSError:
+            return False
+        return True
+
+
+def wait_until_up(host: str, port: int, seconds: float = 60.0) -> bool:
+    """Open the browser when the server answers, not after a fixed delay (a cold start can
+    take longer, and the browser then shows an error page)."""
+    import socket
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            with socket.create_connection((host, port), timeout=1):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
 
 
 def build_parser() -> argparse.ArgumentParser:

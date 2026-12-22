@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Check, CircleDashed, Cpu, Loader2, MinusCircle, RotateCcw } from "lucide-react";
+import { AlertTriangle, Check, CircleDashed, Cpu, Loader2, MinusCircle, RotateCcw, Square } from "lucide-react";
 
 import { useI18n } from "../i18n.jsx";
+import { ConfirmDialog } from "./common.jsx";
 
 /**
  * Progress of a job, stage by stage, as measured by the server (job.detail):
@@ -11,12 +12,15 @@ import { useI18n } from "../i18n.jsx";
  * remaining time are shown only when this computer has measured history for every
  * remaining stage; otherwise the panel says so instead of inventing a number.
  */
-export default function JobProgress({ job, onDismiss, compact = false }) {
+export default function JobProgress({ job, title, onDismiss, onCancel, compact = false }) {
   const { t, formatDuration } = useI18n();
   const detail = job?.detail || {};
   const stages = detail.stages || [];
   const failed = job?.status === "error";
   const done = job?.status === "done";
+  const waiting = job?.status === "queued";
+  const cancelling = job?.code === "cancelling" || job?.stage === "cancelling";
+  const [asking, setAsking] = useState(false);
 
   // Local clock between two server updates, so elapsed times keep moving.
   const [tick, setTick] = useState(0);
@@ -29,7 +33,8 @@ export default function JobProgress({ job, onDismiss, compact = false }) {
   const drift = failed || done ? 0 : Math.max(0, (Date.now() - updatedAt) / 1000);
   void tick;
 
-  const elapsed = (detail.elapsed_s ?? 0) + drift;
+  const drifting = waiting ? 0 : drift;
+  const elapsed = (detail.elapsed_s ?? 0) + drifting;
   const percent = Number.isFinite(detail.percent) ? Math.round(detail.percent * 100) : null;
   const eta = Number.isFinite(detail.eta_s) ? Math.max(0, detail.eta_s - drift) : null;
   const current = stages.find((s) => s.status === "running");
@@ -45,8 +50,8 @@ export default function JobProgress({ job, onDismiss, compact = false }) {
           <span />
         </span>
         <div className="job-head-copy">
-          <span className="job-kicker">{failed ? t("ui.job.stopped") : done ? t("ui.job.finished") : t("ui.job.local")}</span>
-          <h3>{failed ? t("ui.job.failed_title") : job?.message || t("ui.job.starting")}</h3>
+          <span className="job-kicker">{failed ? t("ui.job.stopped") : done ? t("ui.job.finished") : title || t("ui.job.local")}</span>
+          <h3>{failed ? t("ui.job.failed_title") : waiting ? t("ui.job.queued") : job?.message || t("ui.job.starting")}</h3>
         </div>
         <div className="job-clock">
           <span className="job-clock-value">{formatDuration(elapsed)}</span>
@@ -68,7 +73,7 @@ export default function JobProgress({ job, onDismiss, compact = false }) {
               </p>
             </>
           ) : (
-            <p className="job-eta is-muted">{done ? "" : t("ui.job.no_estimate")}</p>
+            <p className="job-eta is-muted">{done ? "" : waiting ? t("ui.job.waiting_note") : t("ui.job.no_estimate")}</p>
           )}
 
           {stages.length ? (
@@ -83,12 +88,20 @@ export default function JobProgress({ job, onDismiss, compact = false }) {
             <p className="job-models">
               <Cpu size={13} />
               {Object.entries(models)
-                .map(([name, state]) => `${t(`ui.models.${name}`)} : ${t(`ui.model_state.${state}`)}`)
+                .map(([name, state]) => t("ui.common.labelled", { label: t(`ui.models.${name}`), value: t(`ui.model_state.${state}`) }))
                 .join(" · ")}
             </p>
           ) : null}
           {detail.minutes_ready && !done ? <p className="job-note">{t("ui.job.minutes_ready")}</p> : null}
           {!done && !compact ? <p className="job-note">{t("ui.job.can_leave")}</p> : null}
+          {onCancel && !done ? (
+            <div className="job-actions">
+              <button type="button" className="btn btn-quiet btn-small" onClick={() => setAsking(true)} disabled={cancelling}>
+                <Square size={12} />
+                {cancelling ? t("progress.cancelling") : t("ui.job.stop")}
+              </button>
+            </div>
+          ) : null}
           {current?.key === "model_load" ? <p className="job-note">{t("ui.job.model_load_note")}</p> : null}
         </>
       ) : (
@@ -111,6 +124,15 @@ export default function JobProgress({ job, onDismiss, compact = false }) {
           ) : null}
         </div>
       )}
+      {asking ? (
+        <ConfirmDialog
+          title={t("ui.job.stop_title")}
+          text={t(job?.meeting_id || job?.kind === "process" ? "ui.job.stop_text" : "ui.job.stop_text_other")}
+          confirmLabel={t("ui.job.stop")}
+          onConfirm={onCancel}
+          onClose={() => setAsking(false)}
+        />
+      ) : null}
     </div>
   );
 }

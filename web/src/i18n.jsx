@@ -46,7 +46,7 @@ export function I18nProvider({ serverDefault, children }) {
   }, [explicit, serverDefault]);
 
   // Set during render (not in an effect): child effects run first and may already fetch.
-  setApiLanguage(lang);
+  setApiLanguage(lang, translate(lang, "ui.err.unreachable"));
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -75,6 +75,12 @@ export function I18nProvider({ serverDefault, children }) {
         const date = new Date(input);
         if (Number.isNaN(date.getTime())) return String(input);
         return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" }).format(date);
+      },
+      formatDateTime: (input) => {
+        if (!input) return t("ui.common.no_date");
+        const date = new Date(input);
+        if (Number.isNaN(date.getTime())) return String(input);
+        return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
       },
       formatDay: (iso) => {
         const date = new Date(`${iso}T00:00:00`);

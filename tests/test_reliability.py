@@ -121,7 +121,7 @@ def test_topic_summary_never_repeats_the_meeting_summary(storage, llm_settings, 
     summary = "L'atelier est déplacé au 5 décembre et le traiteur est plafonné à 300 dinars."
     fake = FakeOllama(
         extract=_extract_answer,
-        minutes={"summary": summary, "topics": [{"title": "Atelier", "summary": summary, "first_segment_id": 0, "last_segment_id": 16}], "brief": ""},
+        minutes={"summary": summary, "topics": [{"title": "Atelier", "summary": summary, "first_segment_id": 0, "last_segment_id": 16}]},
     )
     pipe = Pipeline(Storage(llm_settings), llm_settings, fake.client(llm_settings))
     mid = pipe.create_from_transcript(demo_transcript, title="Démo", started_at="2026-11-09", output_language="fr")

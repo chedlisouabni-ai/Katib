@@ -3,22 +3,41 @@ const API = "/api";
 
 // Interface language sent with every request: the server answers errors and warnings in it.
 let uiLanguage = "en";
-export function setApiLanguage(lang) {
+let unreachableText = "Katib is not answering.";
+export function setApiLanguage(lang, unreachable) {
   uiLanguage = lang || "en";
+  if (unreachable) unreachableText = unreachable;
+}
+
+/** An error the interface can react to: ``code`` ("unreachable", "err.duplicate_file"…),
+ *  the HTTP status, and the whole answer of the server. */
+export class ApiError extends Error {
+  constructor(message, { code = "", status = 0, data = null } = {}) {
+    super(message);
+    this.code = code;
+    this.status = status;
+    this.data = data;
+  }
 }
 
 async function request(path, options = {}) {
   const headers = { ...(options.headers || {}), "X-Katib-Lang": uiLanguage };
-  const response = await fetch(`${API}${path}`, { ...options, headers });
+  let response;
+  try {
+    response = await fetch(`${API}${path}`, { ...options, headers });
+  } catch (error) {
+    if (error?.name === "AbortError") throw error;
+    throw new ApiError(unreachableText, { code: "unreachable" });
+  }
   if (!response.ok) {
-    let message = `HTTP ${response.status}`;
+    let data = null;
     try {
-      const body = await response.json();
-      message = body.detail || body.error || message;
+      data = await response.json();
     } catch {
-      // Keep the HTTP status fallback.
+      // Not JSON: keep the HTTP status.
     }
-    throw new Error(message);
+    const detail = typeof data?.detail === "string" ? data.detail : data?.error;
+    throw new ApiError(detail || `HTTP ${response.status}`, { code: data?.code || "", status: response.status, data });
   }
   return response.json();
 }
@@ -49,6 +68,13 @@ function toStatus(health) {
     output_language: health.defaults?.output_language || "fr",
     diarize: Boolean(health.defaults?.diarize),
     diarize_method: health.defaults?.diarize_method || "none",
+    voices_ready: Boolean(health.voices_ready),
+    preferences: health.preferences || {},
+    tts_voices: health.tts_voices || [],
+    tts_enabled: health.defaults?.tts !== false,
+    voice: health.defaults?.voice || "",
+    voice_fr: health.defaults?.voice_fr || "",
+    speed: health.defaults?.speed || 1,
     output_languages: health.defaults?.output_languages || ["fr", "en", "ar"],
     version: health.version,
   };
@@ -68,7 +94,6 @@ export function toResult(detail) {
   const id = summary.id || meta.meeting_id;
   const minutes = detail.minutes || null;
   const segments = detail.transcript?.segments || [];
-  const stamp = Date.now();
   return {
     meeting_id: id,
     title: minutes?.title || summary.title || meta.title,
@@ -87,10 +112,17 @@ export function toResult(detail) {
     has_minutes: Boolean(minutes),
     notes: detail.notes,
     brief_text: detail.brief_text || "",
-    brief_url: detail.has_brief_audio ? `${API}/meetings/${enc(id)}/brief.wav?v=${stamp}` : null,
+    brief_url: detail.has_brief_audio ? `${API}/meetings/${enc(id)}/brief.wav?v=${detail.brief_audio_at || 0}` : null,
     audio_url: detail.has_audio ? `${API}/meetings/${enc(id)}/audio` : null,
     warnings: detail.warnings || [],
-    jobs: detail.jobs || [],
+    last_error: detail.last_error || null,
+    active_job: detail.active_job ? toJob(detail.active_job) : null,
+    versions: detail.versions || [],
+    removed_items: meta.removed_items || [],
+    brief_unverified: Boolean(detail.brief_unverified),
+    brief_audio_stale: Boolean(detail.brief_audio_stale),
+    can_separate_voices: Boolean(detail.can_separate_voices),
+    voices_ready: Boolean(detail.voices_ready),
     agenda: meta.agenda || "",
     glossary: meta.glossary || "",
     meta,
@@ -129,26 +161,41 @@ function toAnswer(a, meetingId) {
 // ------------------------------------------------------------------ calls
 export const api = {
   status: async () => toStatus(await request("/health")),
-  listMeetings: async (query = "") => {
+  listMeetings: async (query = "", signal = undefined) => {
     const q = query ? `?q=${enc(query)}` : "";
-    const data = await request(`/meetings${q}`);
+    const data = await request(`/meetings${q}`, { signal });
     return (data.meetings || []).map(toMeetingRow);
   },
   getMeeting: async (id) => toResult(await request(`/meetings/${enc(id)}`)),
   process: async (formData) => {
     const data = await request("/meetings", { method: "POST", body: formData });
-    return { job_id: data.job.id, meeting_id: data.meeting.id };
+    return { job_id: data.job.id, meeting_id: data.meeting.id, title: data.meeting.title };
   },
   patchMeeting: (id, body) => request(`/meetings/${enc(id)}`, json("PATCH", body)),
   updateSpeakers: (id, mapping) => request(`/meetings/${enc(id)}/speakers`, json("POST", { mapping })),
   deleteMeeting: (id) => request(`/meetings/${enc(id)}`, { method: "DELETE" }),
+  listTrash: async () => (await request("/trash")).meetings || [],
+  restoreTrash: (name) => request(`/trash/${enc(name)}/restore`, { method: "POST" }),
+  restoreVersion: (id, version) => request(`/meetings/${enc(id)}/versions/${enc(version)}/restore`, { method: "POST" }),
+  restoreItem: (id, itemId) => request(`/meetings/${enc(id)}/items/${enc(itemId)}/restore`, { method: "POST" }),
+  cancelJob: async (id) => toJob(await request(`/jobs/${enc(id)}/cancel`, { method: "POST" })),
+  activeJobs: async () => ((await request("/jobs?active=true")).jobs || []).map(toJob),
+  savePreferences: (changes) => request("/preferences", json("PUT", changes)),
+  previewVoice: async (voice, speed) => {
+    const response = await fetch(`${API}/tts/preview`, { ...json("POST", { voice, speed }), headers: { "Content-Type": "application/json", "X-Katib-Lang": uiLanguage } }).catch(() => {
+      throw new ApiError(unreachableText, { code: "unreachable" });
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      throw new ApiError(data?.detail || `HTTP ${response.status}`, { code: data?.code, status: response.status });
+    }
+    return URL.createObjectURL(await response.blob());
+  },
   deleteAudio: (id) => request(`/meetings/${enc(id)}/audio`, { method: "DELETE" }),
   startJob: async (id, kind, params = {}) => {
     const data = await request(`/meetings/${enc(id)}/jobs`, json("POST", { kind, params }));
     return { job_id: data.id };
   },
-  generateMinutes: (id, { output_language } = {}) =>
-    api.startJob(id, "minutes", { output_language, brief: true }),
   updateItem: (id, itemId, changes) => request(`/meetings/${enc(id)}/items/${enc(itemId)}`, json("PATCH", changes)),
   removeItem: (id, itemId) => request(`/meetings/${enc(id)}/items/${enc(itemId)}`, { method: "DELETE" }),
   review: (id, reviewed = true) => request(`/meetings/${enc(id)}/review`, json("POST", { reviewed })),
@@ -176,50 +223,53 @@ export const api = {
   getJob: async (id) => toJob(await request(`/jobs/${enc(id)}`)),
   ask: async ({ meeting_id, question, speak }) =>
     toAnswer(await request(`/meetings/${enc(meeting_id)}/ask`, json("POST", { question, speak })), meeting_id),
-  search: async (q) => (await request(`/search?q=${enc(q)}`)).results || [],
   exportUrl: (id, fmt) => `${API}/meetings/${enc(id)}/export/${fmt}`,
 };
 
-/** Follow a job: WebSocket progress, with HTTP polling as a fallback. Returns a stop function. */
+export const JOB_FINAL = ["done", "error", "cancelled"];
+
+/** Follow a job to its end: WebSocket progress, with HTTP polling as a fallback. When Katib
+ *  itself stops answering, keep trying: the job is still there when it comes back.
+ *  Returns a stop function. */
 export function followJob(jobId, onUpdate, onFailure) {
   let stopped = false;
   let timer = null;
   let socket = null;
+  let wait = 1000;
+
+  const update = (job) => {
+    if (stopped) return;
+    if (JOB_FINAL.includes(job.status)) stopped = true;
+    onUpdate(job);
+  };
 
   const poll = async () => {
     if (stopped) return;
     try {
-      const job = await api.getJob(jobId);
-      if (stopped) return;
-      onUpdate(job);
-      if (job.status === "done" || job.status === "error") return;
+      update(await api.getJob(jobId));
+      wait = 1000;
     } catch (error) {
-      if (!stopped) onFailure?.(error);
-      return;
+      if (stopped) return;
+      if (error.code !== "unreachable") {
+        stopped = true;
+        onFailure?.(error);
+        return;
+      }
+      wait = Math.min(10000, wait * 1.5);
     }
-    timer = window.setTimeout(poll, 1000);
+    if (!stopped) timer = window.setTimeout(poll, wait);
   };
 
   try {
     const scheme = window.location.protocol === "https:" ? "wss" : "ws";
     socket = new WebSocket(`${scheme}://${window.location.host}${API}/jobs/${enc(jobId)}/ws?lang=${enc(uiLanguage)}`);
-    let gotMessage = false;
     socket.onmessage = (event) => {
-      gotMessage = true;
       const data = JSON.parse(event.data);
-      if (data.error) {
-        onFailure?.(new Error(data.error));
-        return;
-      }
-      if (!stopped) onUpdate(toJob(data));
+      if (data.id) update(toJob(data)); // anything else: the poll below reads the reason
     };
-    socket.onerror = () => {
-      if (!gotMessage && !stopped) poll();
-    };
-    socket.onclose = () => {
-      // The server closes the socket when the job ends; one last poll reads the final state.
-      if (!stopped) poll();
-    };
+    // The server closes the socket when the job ends, and a cut closes it too: the poll
+    // reads the final state, or follows the job from there.
+    socket.onclose = () => poll();
   } catch {
     poll();
   }

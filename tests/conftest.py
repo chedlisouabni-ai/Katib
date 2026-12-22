@@ -96,6 +96,9 @@ class FakeOllama:
         if handler is None:
             raise AssertionError(f"unexpected {kind} call")
         data = handler(payload) if callable(handler) else handler
+        required = (payload.get("format") or {}).get("required", [])
+        if isinstance(data, dict) and "key_points" in required:
+            data = {"key_points": [], **data}  # the real model is forced to give it by the schema
         content = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
         return {"message": {"role": "assistant", "content": content}}
 

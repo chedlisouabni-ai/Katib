@@ -159,3 +159,20 @@ def test_web_preview_then_import_job(settings, old_library):
         assert _snapshot(old_library) == before
         listed = client.get("/api/meetings").json()["meetings"]
         assert {"20261103-100000-atelier", "20261104-090000-sans-audio"} <= {m["id"] for m in listed}
+
+
+def test_import_waits_for_an_antivirus_that_holds_a_copied_file(storage, old_library, monkeypatch):
+    """Seen on Windows: renaming a folder just copied fails for a moment (PermissionError)."""
+    from katib import util
+
+    real, refused = util.os.rename, []
+
+    def busy(src, dst):
+        if len(refused) < 3:
+            refused.append(src)
+            raise PermissionError(13, "in use", str(src))
+        real(src, dst)
+
+    monkeypatch.setattr(util.os, "rename", busy)
+    report = library_import.apply(storage, old_library)
+    assert len(refused) == 3 and len(report["copied"]) == 3 and report["failed"] == []

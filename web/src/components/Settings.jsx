@@ -1,24 +1,54 @@
 import { useEffect, useRef, useState } from "react";
-import { BookText, Check, Download, FolderInput, Globe, HardDrive, Mic, MicOff, Square } from "lucide-react";
+import { BookText, Check, Download, FolderInput, Globe, HardDrive, Loader2, Mic, MicOff, Play, SlidersHorizontal, Square, Volume2 } from "lucide-react";
 
-import { api, followJob } from "../api.js";
+import { api } from "../api.js";
 import { UI_LANGUAGES, useI18n } from "../i18n.jsx";
+import { isActive, useJobs } from "../jobs.jsx";
 import { Badge, SectionHead } from "./common.jsx";
 import JobProgress from "./JobProgress.jsx";
 import { useMicrophones } from "./Workspace.jsx";
 
-export default function Settings({ onToast }) {
+/** The last job of a kind, and a callback each time one of them ends. */
+function useJobOf(kind, onEnd) {
+  const jobs = useJobs();
+  const job = jobs.ofKind(kind);
+  const last = useRef(null);
+  useEffect(() => {
+    if (isActive(job)) last.current = job.id;
+    else if (last.current) {
+      last.current = null;
+      onEnd();
+    }
+  }, [job?.id, job?.status]);
+  return { job, jobs, running: isActive(job) };
+}
+
+export default function Settings({ status, onStatus, onToast, onLibraryChanged }) {
   const { t } = useI18n();
+  // One change at a time, saved at once by the server and used from the next processing on.
+  const save = async (changes) => {
+    try {
+      await api.savePreferences(changes);
+      await onStatus();
+      onToast({ type: "info", message: t("ui.settings.saved") });
+      return true;
+    } catch (error) {
+      onToast({ type: "error", message: error.message });
+      return false;
+    }
+  };
   return (
     <section className="settings-section">
       <div className="shell">
         <SectionHead eyebrow={t("ui.nav.settings")} title={t("ui.settings.title")} description={t("ui.settings.intro")} />
         <div className="settings-grid">
           <LanguageCard />
-          <ModelsCard onToast={onToast} />
-          <GlossaryCard onToast={onToast} />
           <MicTestCard />
-          <ImportLibraryCard onToast={onToast} />
+          <DefaultsCard status={status} save={save} />
+          <VoiceCard status={status} save={save} onToast={onToast} />
+          <ModelsCard onToast={onToast} save={save} />
+          <GlossaryCard onToast={onToast} />
+          <ImportLibraryCard onToast={onToast} onLibraryChanged={onLibraryChanged} />
         </div>
       </div>
     </section>
@@ -44,45 +74,170 @@ function LanguageCard() {
   );
 }
 
-function ModelsCard({ onToast }) {
+const SPOKEN = ["auto", "fr", "en", "aeb", "ar"];
+
+function Toggle({ label, value, disabled, onChange }) {
+  const { t } = useI18n();
+  return (
+    <label className="field toggle-field">
+      <span>{label}</span>
+      <button type="button" className={`btn btn-small ${value ? "btn-primary" : "btn-quiet"}`} onClick={() => onChange(!value)} aria-pressed={value} disabled={disabled}>
+        {value ? t("ui.common.on") : t("ui.common.off")}
+      </button>
+    </label>
+  );
+}
+
+/** What a new meeting starts with. Each meeting can still choose otherwise. */
+function DefaultsCard({ status, save }) {
+  const { t, languageName } = useI18n();
+  if (!status) return null;
+  const ready = status.diarize_method !== "none";
+  return (
+    <div className="side-card settings-card">
+      <span className="side-kicker">
+        <SlidersHorizontal size={13} /> {t("ui.settings.defaults")}
+      </span>
+      <p className="form-note">{t("ui.settings.defaults_note")}</p>
+      <label className="field">
+        <span>{t("ui.form.spoken_language")}</span>
+        <select value={status.asr_language} onChange={(e) => save({ language: e.target.value })}>
+          {SPOKEN.map((id) => (
+            <option key={id} value={id}>
+              {t(`ui.spoken.${id}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t("ui.form.output_language")}</span>
+        <select value={status.output_language} onChange={(e) => save({ output_language: e.target.value })}>
+          {status.output_languages.map((id) => (
+            <option key={id} value={id}>
+              {languageName(id)}
+              {id === "ar" ? ` (${t("ui.form.text_only")})` : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Toggle label={t("ui.form.auto_minutes")} value={status.preferences.auto_minutes ?? true} onChange={(v) => save({ auto_minutes: v })} />
+      <Toggle label={t("ui.form.diarize")} value={status.diarize && ready} disabled={!ready} onChange={(v) => save({ diarize: v })} />
+      {ready ? null : <p className="form-note">{t("ui.settings.voice_model_below")}</p>}
+    </div>
+  );
+}
+
+/** The voice that reads the summaries and the answers. */
+function VoiceCard({ status, save, onToast }) {
+  const { t } = useI18n();
+  const [speed, setSpeed] = useState(null);
+  const [playing, setPlaying] = useState("");
+  const audio = useRef(null);
+  useEffect(() => () => audio.current?.pause(), []);
+  if (!status) return null;
+  const shownSpeed = speed ?? status.speed;
+  const off = !status.tts_enabled;
+  const listen = async (voice) => {
+    audio.current?.pause();
+    setPlaying(voice);
+    try {
+      const url = await api.previewVoice(voice, shownSpeed);
+      const player = new Audio(url);
+      audio.current = player;
+      const end = () => {
+        URL.revokeObjectURL(url);
+        setPlaying("");
+      };
+      player.onended = end;
+      player.onpause = end;
+      player.onerror = end;
+      await player.play();
+    } catch (error) {
+      setPlaying("");
+      if (error.name !== "AbortError") onToast({ type: "error", message: error.message });
+    }
+  };
+  const row = (label, key, lang) => (
+    <div className="field">
+      <span>{label}</span>
+      <div className="voice-row">
+        <select value={status[key]} onChange={(e) => save({ [key]: e.target.value })} disabled={off} aria-label={label}>
+          {status.tts_voices
+            .filter((v) => (v.lang === "fr") === (lang === "fr"))
+            .map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.name}
+              </option>
+            ))}
+        </select>
+        <button type="button" className="btn btn-quiet btn-small" onClick={() => listen(status[key])} disabled={off || !status.tts_ready || Boolean(playing)}>
+          {playing === status[key] ? <Loader2 size={13} className="spin" /> : <Play size={13} />}
+          {t("ui.voice.listen")}
+        </button>
+      </div>
+    </div>
+  );
+  return (
+    <div className="side-card settings-card">
+      <span className="side-kicker">
+        <Volume2 size={13} /> {t("ui.voice.title")}
+      </span>
+      <Toggle label={t("ui.voice.enabled")} value={!off} onChange={(v) => save({ tts: v })} />
+      {row(t("ui.voice.fr"), "voice_fr", "fr")}
+      {row(t("ui.voice.en"), "voice", "en")}
+      <label className="field">
+        <span>
+          {t("ui.voice.speed")} : {shownSpeed.toFixed(2)}×
+        </span>
+        <input
+          type="range"
+          min="0.7"
+          max="1.4"
+          step="0.05"
+          value={shownSpeed}
+          disabled={off}
+          onChange={(e) => setSpeed(Number(e.target.value))}
+          onPointerUp={(e) => save({ speed: Number(e.currentTarget.value) })}
+          onKeyUp={(e) => save({ speed: Number(e.currentTarget.value) })}
+        />
+      </label>
+      {off || status.tts_ready ? null : <p className="inline-warning">{status.tts_detail}</p>}
+      <p className="form-note">{t("ui.voice.note")}</p>
+    </div>
+  );
+}
+
+function ModelsCard({ onToast, save }) {
   const { t, formatSize } = useI18n();
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [job, setJob] = useState(null);
-  const stop = useRef(null);
 
   const load = () =>
     api
       .whisperModels()
-      .then(setData)
+      .then((value) => {
+        setData(value);
+        setError("");
+      })
       .catch((e) => setError(e.message));
+  const { job, jobs, running } = useJobOf("download_model", load);
   useEffect(() => {
     load();
-    return () => stop.current?.();
   }, []);
 
   const download = async (name) => {
     try {
       const { job_id } = name === "voice" ? await api.downloadVoice() : await api.downloadWhisper(name);
-      setJob({ id: job_id, status: "queued", model: name });
-      stop.current?.();
-      stop.current = followJob(
-        job_id,
-        (current) => {
-          setJob({ ...current, model: name });
-          if (current.status === "done") {
-            onToast?.({ type: "info", message: t("ui.models.downloaded", { name }) });
-            load();
-          }
-        },
-        (e) => setJob({ id: job_id, status: "error", error: e.message, model: name }),
-      );
+      if (job) jobs.dismiss(job.id);
+      jobs.follow({ id: job_id, kind: "download_model" });
     } catch (e) {
       onToast?.({ type: "error", message: e.message });
     }
   };
+  const choose = async (name) => {
+    if (await save({ asr_model: name })) load();
+  };
 
-  const running = job && (job.status === "queued" || job.status === "running");
   return (
     <div className="side-card settings-card settings-wide">
       <span className="side-kicker">
@@ -113,9 +268,15 @@ function ModelsCard({ onToast }) {
                 <td>{m.vram_mb ? `≈ ${formatSize(m.vram_mb)}` : "—"}</td>
                 <td className="model-action">
                   {m.installed ? (
-                    <span className="model-installed">
-                      <Check size={13} /> {t("ui.models.installed")}
-                    </span>
+                    m.name === data.default ? (
+                      <span className="model-installed">
+                        <Check size={13} /> {t("ui.models.installed")}
+                      </span>
+                    ) : (
+                      <button type="button" className="btn btn-quiet btn-small" onClick={() => choose(m.name)}>
+                        {t("ui.models.use")}
+                      </button>
+                    )
                   ) : (
                     <button type="button" className="btn btn-quiet btn-small" disabled={running} onClick={() => download(m.name)}>
                       <Download size={13} /> {t("ui.models.download", { size: formatSize(m.size_mb) })}
@@ -143,19 +304,29 @@ function ModelsCard({ onToast }) {
           )}
         </div>
       ) : null}
-      {job ? <JobProgress job={job} compact onDismiss={() => setJob(null)} /> : null}
+      {job ? (
+        <JobProgress
+          job={job}
+          title={t(`ui.job.kind_${job.kind}`)}
+          compact
+          onDismiss={() => jobs.dismiss(job.id)}
+          onCancel={running ? () => jobs.cancel(job.id).catch((e) => onToast?.({ type: "error", message: e.message })) : undefined}
+        />
+      ) : null}
     </div>
   );
 }
 
-function ImportLibraryCard({ onToast }) {
+function ImportLibraryCard({ onToast, onLibraryChanged }) {
   const { t, formatDate, formatSize } = useI18n();
   const [path, setPath] = useState("");
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState(null);
-  const stop = useRef(null);
+  const { job, jobs, running } = useJobOf("import_library", () => {
+    onLibraryChanged();
+    if (path.trim()) preview();
+  });
 
   useEffect(() => {
     api
@@ -164,7 +335,6 @@ function ImportLibraryCard({ onToast }) {
         if (d.sources?.length) setPath((p) => p || d.sources[0]);
       })
       .catch(() => {});
-    return () => stop.current?.();
   }, []);
 
   const preview = async () => {
@@ -183,26 +353,12 @@ function ImportLibraryCard({ onToast }) {
   const run = async () => {
     try {
       const { job_id } = await api.importLibrary(path);
-      setJob({ id: job_id, status: "queued" });
-      stop.current?.();
-      stop.current = followJob(
-        job_id,
-        (current) => {
-          setJob(current);
-          if (current.status === "done") {
-            const n = current.result?.copied?.length ?? 0;
-            onToast?.({ type: "info", message: t("ui.import.done", { n }) });
-            preview();
-          }
-        },
-        (e) => setJob({ id: job_id, status: "error", error: e.message }),
-      );
+      jobs.follow({ id: job_id, kind: "import_library" });
     } catch (e) {
       onToast?.({ type: "error", message: e.message });
     }
   };
 
-  const running = job && (job.status === "queued" || job.status === "running");
   const counts = plan?.counts;
   return (
     <div className="side-card settings-card settings-wide">
@@ -272,7 +428,15 @@ function ImportLibraryCard({ onToast }) {
           </div>
         </>
       ) : null}
-      {job ? <JobProgress job={job} compact onDismiss={() => setJob(null)} /> : null}
+      {job ? (
+        <JobProgress
+          job={job}
+          title={t(`ui.job.kind_${job.kind}`)}
+          compact
+          onDismiss={() => jobs.dismiss(job.id)}
+          onCancel={running ? () => jobs.cancel(job.id).catch((e) => onToast?.({ type: "error", message: e.message })) : undefined}
+        />
+      ) : null}
     </div>
   );
 }

@@ -69,3 +69,9 @@ def format_segment(seg: dict, *, with_lang: bool = True) -> str:
 
 def format_transcript(segments: list[dict]) -> str:
     return "\n".join(format_segment(s) for s in segments)
+
+
+def split_chunk(chunk: Chunk) -> list[Chunk]:
+    """The same window in two halves, with the usual one-segment overlap."""
+    mid = len(chunk.segments) // 2
+    return [Chunk(chunk.index, chunk.segments[: mid + 1]), Chunk(chunk.index, chunk.segments[mid:])]

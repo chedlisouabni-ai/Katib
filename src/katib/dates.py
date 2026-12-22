@@ -22,10 +22,13 @@ _WEEKDAYS = {
     "a7ad": 6, "la7ad": 6, "ahad": 6,
 }
 _TOMORROW = {"tomorrow", "demain", "ghodwa", "ghodoua", "ghadwa"}
-_TODAY = {"today", "tonight", "aujourdhui", "lyoum", "elyoum", "ce", "soir"}
+_TODAY = {"today", "tonight", "aujourdhui", "lyoum", "elyoum"}
 _AFTER_TOMORROW = {"apres", "ba3d"}  # "après-demain", "ba3d ghodwa"
 _NEXT = {"next", "prochain", "prochaine", "jey", "eljey"}
 _VAGUE = {"soon", "later", "bientot", "asap", "plustard"}
+_PAST = {"last", "dernier", "derniere", "passe", "passee", "previous", "precedent"}  # "last Friday" is not a deadline
+_UNITS = {"day": 1, "days": 1, "jour": 1, "jours": 1, "week": 7, "weeks": 7, "semaine": 7, "semaines": 7}
+_DEADLINE_WORDS = {"by", "before", "until", "avant", "pour", "dici", "jusquau", "due", "9bal", "qbal"}
 
 
 @dataclass(frozen=True)
@@ -49,6 +52,20 @@ def _infer_year(month: int, day: int, ref: date) -> date | None:
 def _next_weekday(ref: date, weekday: int) -> date:
     delta = (weekday - ref.weekday()) % 7
     return ref + timedelta(days=delta or 7)
+
+
+def _next_day_of_month(ref: date, day: int) -> date | None:
+    """"before the 15th" said on the 20th means the 15th of next month."""
+    year, month = ref.year, ref.month
+    for _ in range(3):
+        try:
+            candidate = date(year, month, day)
+        except ValueError:
+            candidate = None
+        if candidate and candidate >= ref:
+            return candidate
+        month, year = (1, year + 1) if month == 12 else (month + 1, year)
+    return None
 
 
 def resolve(text: str, meeting_date: date | None) -> Due | None:
@@ -83,9 +100,32 @@ def resolve(text: str, meeting_date: date | None) -> Due | None:
             return Due((ref + timedelta(days=2)).isoformat() if ref else None, span(i, i + 1))
         if w in _TOMORROW:
             return Due((ref + timedelta(days=1)).isoformat() if ref else None, span(i, i))
-        if w in ("today", "tonight", "aujourdhui", "lyoum", "elyoum"):
+        if w in _TODAY:
             return Due(ref.isoformat() if ref else None, span(i, i))
+        # "ce soir", "ce matin", "this afternoon"
+        if (w in ("soir", "matin") and i >= 1 and words[i - 1] == "ce") or (w in ("morning", "afternoon", "evening") and i >= 1 and words[i - 1] == "this"):
+            return Due(ref.isoformat() if ref else None, span(i - 1, i))
+        if w == "midi" and i >= 2 and words[i - 1] == "apres" and words[i - 2] in ("cet", "cette"):
+            return Due(ref.isoformat() if ref else None, span(i - 2, i))
+        # "in three days", "dans deux semaines", "d'ici 10 jours" (not "for three days")
+        if w in _UNITS and i >= 2 and words[i - 1].isdigit() and words[i - 2] in ("in", "within", "dans", "dici", "sous"):
+            n = int(words[i - 1])
+            exact = w.startswith(("day", "jour")) or n <= 4
+            return Due((ref + timedelta(days=n * _UNITS[w])).isoformat() if ref and exact and n <= 366 else None, span(i - 2, i))
+        # a day of the month alone: "before the 15th", "avant le 15"
+        if w.isdigit() and 1 <= int(w) <= 31 and i >= 1:
+            j = i - 1
+            if words[j] in ("the", "le"):
+                j -= 1
+                nxt = words[i + 1] if i + 1 < len(words) else ""
+                between = text[toks[i].end : toks[i + 1].start] if nxt else "."
+                ends = not nxt or any(c in between for c in ".,;:!?") or nxt in ("and", "et", "to", "pour", "at", "a")
+                if j >= 0 and words[j] in _DEADLINE_WORDS and ends:
+                    d = _next_day_of_month(ref, int(w)) if ref else None
+                    return Due(d.isoformat() if d else None, span(j + 1, i))
         if w in _WEEKDAYS:
+            if (i >= 1 and words[i - 1] in _PAST) or (i + 1 < len(words) and words[i + 1] in _PAST):
+                continue
             wd = _WEEKDAYS[w]
             j_end = i
             if i + 1 < len(words) and words[i + 1] in _NEXT:

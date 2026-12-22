@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from . import i18n
 from .i18n import LocalizedError
 from .audio import encode_ogg
-from .render import human_date, labels, render_minutes_markdown, render_plain_text, render_whatsapp
+from .render import human_date, labels, quoted, render_minutes_markdown, render_plain_text, render_whatsapp
 from .util import IS_WINDOWS, fmt_ts
 
 FORMATS = {
@@ -35,6 +36,9 @@ _WINDOWS_FONTS = [("arial.ttf", "arialbd.ttf"), ("segoeui.ttf", "segoeuib.ttf"),
 
 class ExportError(LocalizedError):
     pass
+
+
+_ARABIC = re.compile(r"[\u0600-\u06ff]")
 
 
 def export_text(minutes: dict, fmt: str) -> str:
@@ -78,13 +82,18 @@ def export_docx(minutes: dict, dst: Path) -> Path:
             p.add_run(f"  ({fmt_ts(t['t_start'])}–{fmt_ts(t['t_end'])})")
             if t.get("summary"):
                 p.add_run(" — " + t["summary"])
+    if minutes.get("key_points"):
+        doc.add_heading(lab["key_points"], level=1)
+        for k in minutes["key_points"]:
+            doc.add_paragraph(f"{k['text']} [{fmt_ts(k['evidence']['t_start'])}]", style="List Bullet")
     doc.add_heading(lab["decisions"], level=1)
     if not minutes.get("decisions"):
         doc.add_paragraph(lab["none_decisions"])
     for d in minutes.get("decisions") or []:
         p = doc.add_paragraph(style="List Number")
         p.add_run(d["text"]).bold = True
-        q = doc.add_paragraph(f"« {d['evidence']['quote']} » [{fmt_ts(d['evidence']['t_start'])}]", style="Quote")
+        p.add_run(_doubt(d, lab))
+        q = doc.add_paragraph(_source(d, lang), style="Quote")
         q.paragraph_format.left_indent = Pt(18)
     doc.add_heading(lab["actions"], level=1)
     actions = minutes.get("action_items") or []
@@ -98,7 +107,7 @@ def export_docx(minutes: dict, dst: Path) -> Path:
         for i, a in enumerate(actions, 1):
             row = table.add_row().cells
             row[0].text = str(i)
-            row[1].text = f"{a['text']}\n« {a['evidence']['quote']} » [{fmt_ts(a['evidence']['t_start'])}]"
+            row[1].text = f"{a['text']}{_doubt(a, lab)}\n{_source(a, lang)}"
             row[2].text = a.get("owner") or lab["unknown"]
             row[3].text = human_date(a["due"], lang) if a.get("due") else (a.get("due_text") or "—")
     doc.add_heading(lab["questions"], level=1)
@@ -107,6 +116,8 @@ def export_docx(minutes: dict, dst: Path) -> Path:
     for q in minutes.get("open_questions") or []:
         doc.add_paragraph(q["text"], style="List Bullet")
     doc.add_paragraph(lab["footer"]).italic = True
+    if lang == "ar":
+        _right_to_left(doc)
     dst.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(dst))
     return dst
@@ -128,6 +139,22 @@ def _pdf_font() -> tuple[str, str] | None:
     return None
 
 
+def _source(item: dict, lang: str) -> str:
+    return f"{quoted(item['evidence']['quote'], lang)} [{fmt_ts(item['evidence']['t_start'])}]"
+
+
+def _doubt(item: dict, lab: dict) -> str:
+    return f" ({lab['to_check']})" if item.get("confidence") == "low" else ""
+
+
+def _right_to_left(doc) -> None:
+    from docx.oxml import OxmlElement
+
+    cells = [p for t in doc.tables for row in t.rows for c in row.cells for p in c.paragraphs]
+    for p in [*doc.paragraphs, *cells]:
+        p._p.get_or_add_pPr().append(OxmlElement("w:bidi"))
+
+
 def export_pdf(minutes: dict, dst: Path) -> Path:
     try:
         from fpdf import FPDF
@@ -143,11 +170,12 @@ def export_pdf(minutes: dict, dst: Path) -> Path:
         pdf.add_font("Body", "", font[0])
         pdf.add_font("Body", "B", font[1])
         family = "Body"
-        if lang == "ar":
+        if _ARABIC.search(json.dumps(minutes, ensure_ascii=False)):
+            # Arabic letters have to be joined and set from right to left, in quotes too.
             try:
                 pdf.set_text_shaping(True)
             except Exception:  # noqa: BLE001 - shaping needs uharfbuzz
-                pass
+                raise ExportError("err.pdf_arabic") from None
     else:
         family = "Helvetica"
 
@@ -184,20 +212,24 @@ def export_pdf(minutes: dict, dst: Path) -> Path:
         heading(lab["topics"])
         for i, t in enumerate(minutes["topics"], 1):
             para(f"{i}. {t['title']} ({fmt_ts(t['t_start'])}–{fmt_ts(t['t_end'])})" + (f" — {t['summary']}" if t.get("summary") else ""))
+    if minutes.get("key_points"):
+        heading(lab["key_points"])
+        for k in minutes["key_points"]:
+            para(f"- {k['text']} [{fmt_ts(k['evidence']['t_start'])}]")
     heading(lab["decisions"])
     if not minutes.get("decisions"):
         para(lab["none_decisions"])
     for i, d in enumerate(minutes.get("decisions") or [], 1):
-        para(f"{i}. {d['text']}")
-        para(f"« {d['evidence']['quote']} » [{fmt_ts(d['evidence']['t_start'])}]", indent=6)
+        para(f"{i}. {d['text']}{_doubt(d, lab)}")
+        para(_source(d, lang), indent=6)
     heading(lab["actions"])
     if not minutes.get("action_items"):
         para(lab["none_actions"])
     for i, a in enumerate(minutes.get("action_items") or [], 1):
         due = human_date(a["due"], lang) if a.get("due") else (a.get("due_text") or "—")
-        para(f"{i}. {a['text']}")
+        para(f"{i}. {a['text']}{_doubt(a, lab)}")
         para(f"{lab['owner']}: {a.get('owner') or lab['unknown']} · {lab['due']}: {due}", indent=6)
-        para(f"« {a['evidence']['quote']} » [{fmt_ts(a['evidence']['t_start'])}]", indent=6)
+        para(_source(a, lang), indent=6)
     heading(lab["questions"])
     if not minutes.get("open_questions"):
         para(lab["none_questions"])

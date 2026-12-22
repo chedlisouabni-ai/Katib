@@ -94,7 +94,7 @@ def people_in(text: str, known: set[str]) -> list[str]:
     for m in _CAPITALIZED.finditer(text):
         word = m.group(1)
         fw = fold(word)
-        if fw in NAME_STOPWORDS or fw in _ROLES:
+        if fw in NAME_STOPWORDS or fw in _ROLES or fw.split("'")[0] in NAME_STOPWORDS:  # "I'll", "They're"
             continue
         is_known = any(fold(k) == fw for k in known)
         # A capitalised first word of a sentence is a name only if known or followed by a comma/modal.

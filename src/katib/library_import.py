@@ -26,7 +26,7 @@ from typing import Callable
 
 from .i18n import LocalizedError
 from .storage import Storage
-from .util import log, read_json, write_json
+from .util import log, read_json, rename_folder, write_json
 
 AUDIO_EXTS = (".wav", ".mp3", ".m4a", ".ogg", ".opus", ".webm", ".flac", ".aac", ".mp4")
 NOT_RECORDINGS = {"brief.wav", "answer.wav", "brief.ogg"}
@@ -254,7 +254,7 @@ def apply(storage: Storage, source: str | Path, progress: Callable[[float, str],
             if target.exists():  # appeared meanwhile: never overwrite
                 raise FileExistsError(str(target))
             _record_origin(staging, cand)
-            staging.rename(target)
+            rename_folder(staging, target)
             copied.append({"from": cand.source, "to": str(target), "id": cand.target_id, "title": cand.title})
         except OSError as exc:
             log.warning("import of %s failed: %s", cand.source, exc)

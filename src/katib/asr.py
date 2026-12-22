@@ -29,6 +29,7 @@ from typing import Any, Callable
 
 import numpy as np
 
+from . import hallucinations
 from . import language as langmod
 from .audio import SAMPLE_RATE, clip, load_wav
 from .config import ASRConfig, Settings, get_settings
@@ -338,6 +339,22 @@ def _initial_prompt(glossary: str | None) -> str | None:
 REDECODE_MAX_PROB = 0.72  # segments whose mean word probability is below this are re-checked
 REDECODE_GAIN = 0.08  # a forced-language re-decode must be this much more confident to be kept
 REDECODE_LANGS = ("en", "fr", "ar")
+CLEAR_PROB = 0.8  # mean word probability above which the words alone tell the language
+
+
+def clear_language(text: str, mean_prob: float | None) -> str | None:
+    """Language of a segment that Whisper wrote with confidence and whose words belong
+    plainly to one language; None when the audio has to be checked. (Checking costs one
+    encoder pass per segment: 17 s for a recording of 221 s.)"""
+    if mean_prob is None or mean_prob < CLEAR_PROB:
+        return None
+    if langmod.script_of(text) == "arabic":
+        return "ar"
+    scores = langmod.language_scores(text)
+    best, second = max(("fr", "en"), key=lambda k: scores[k]), min(("fr", "en"), key=lambda k: scores[k])
+    if scores["aeb"] == 0 and scores[best] >= 2 and scores[best] >= 2 * scores[second] and best != second:
+        return best
+    return None
 
 
 def _mean_prob(words: list[dict]) -> float | None:
@@ -490,9 +507,12 @@ def transcribe(
             text = (seg.text or "").strip()
             if not text:
                 continue
-            raw_segments.append({"t_start": round(float(seg.start), 3), "t_end": round(float(seg.end), 3), "text": text, "words": _words_of(seg)})
+            raw_segments.append(
+                {"t_start": round(float(seg.start), 3), "t_end": round(float(seg.end), 3), "text": text, "words": _words_of(seg), "no_speech": getattr(seg, "no_speech_prob", None)}
+            )
             progress(min(0.85, 0.05 + 0.8 * float(seg.end) / max(duration, 1e-6)), f"transcription:{seg.end:.0f}/{duration:.0f}")
         timings["decode_s"] = round(time.perf_counter() - t, 3)
+        raw_segments, dropped = hallucinations.clean(raw_segments, _mean_prob)
 
         # Language of every segment (audio guess), then checked against the words.
         audio_langs: list[tuple[str | None, float | None]] = []
@@ -500,15 +520,20 @@ def transcribe(
         if cfg.segment_language and is_multi and hint is None:
             progress(0.87, "language")
             prev: tuple[str | None, float | None] = (getattr(info, "language", None), getattr(info, "language_probability", None))
-            long_enough = [seg["t_end"] - seg["t_start"] >= 1.0 for seg in raw_segments]
+            clear = [clear_language(seg["text"], _mean_prob(seg["words"])) for seg in raw_segments]
+            long_enough = [seg["t_end"] - seg["t_start"] >= 1.0 and not lang for seg, lang in zip(raw_segments, clear)]
             spans = [(seg["t_start"], seg["t_end"]) for seg, ok in zip(raw_segments, long_enough) if ok]
             detected = iter(segment_languages(model, samples, spans))
-            for ok in long_enough:
+            for ok, known in zip(long_enough, clear):
+                if known:
+                    audio_langs.append((known, None))
+                    continue
                 if ok:
                     found = next(detected, None)
                     if found is not None:
                         prev = found
                 audio_langs.append(prev)
+            timings["language_checked"] = len(spans)
             timings["language_batched"] = LANGUAGE_BATCH.last_mode == "batched"
         else:
             audio_langs = [(whisper_lang or getattr(info, "language", None), getattr(info, "language_probability", None))] * len(raw_segments)
@@ -532,6 +557,8 @@ def transcribe(
                     log.debug("re-decode failed: %s", exc)
                     continue
                 after = _mean_prob(new["words"]) if new else None
+                if new and hallucinations.reason(new["text"], after):
+                    continue  # forcing a language on noise makes Whisper invent a caption
                 if new and after is not None and after >= (before or 0) + REDECODE_GAIN:
                     new["text_first_pass"] = seg["text"]
                     new["redecode"] = {"lang": alang, "p_before": round(before or 0, 3), "p_after": round(after, 3)}
@@ -562,7 +589,8 @@ def transcribe(
         if primary == "aeb" and cfg.darija_script == "latin" and langmod.script_of(seg["text"]) == "arabic":
             out["text_original"] = seg["text"]
             out["text"] = langmod.transliterate_arabic(seg["text"])
-            out["words"] = []  # word offsets refer to the original script
+            # each word is written the same way as in the text, so its time still applies
+            out["words"] = [dict(w, w=langmod.transliterate_arabic(w["w"])) for w in seg["words"]]
             out["words_original"] = seg["words"]
         else:
             out["words"] = seg["words"]
@@ -570,6 +598,9 @@ def transcribe(
 
     dominant, shares = langmod.dominant(segments)
     progress(1.0, "transcription_done")
+    warnings = [loaded.warning] if loaded.warning else []
+    if dropped:
+        warnings.append(encode("info.not_speech", n=len(dropped)))
     return {
         "schema_version": 2,
         "meeting_id": meeting_id,
@@ -580,7 +611,8 @@ def transcribe(
         "device": loaded.device,
         "compute_type": loaded.compute_type,
         "started_at": started_at,
-        "warnings": [loaded.warning] if loaded.warning else [],
+        "warnings": warnings,
+        "dropped": dropped,
         "timings": timings,
         "segments": segments,
     }

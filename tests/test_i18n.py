@@ -114,7 +114,7 @@ def test_job_progress_code_and_error():
     out = job_out({"message": "transcription:12/79", "error": "err.interrupted"}, "fr")
     assert out["code"] == "transcription:12/79"
     assert out["message"] == "Transcription 12/79"
-    assert out["error"] == "Interrompu : le serveur a redémarré pendant la tâche."
+    assert out["error"] == "Katib a été fermé pendant ce traitement. Ce qui était déjà enregistré est intact."
 
 
 def test_cli_speaks_english_by_default_and_french_on_request(settings, capsys):

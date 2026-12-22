@@ -34,7 +34,7 @@ from .audio import save_wav
 from .config import Settings, get_settings
 from .i18n import LocalizedError, encode
 from .render import MONTHS
-from .util import IS_WINDOWS, log
+from .util import IS_WINDOWS, log, rename_folder
 
 KOKORO_RATE = 24000
 _LOCK = threading.Lock()
@@ -49,6 +49,18 @@ _ORD_EN = {1: "first", 2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "six
 
 class TTSUnavailable(LocalizedError):
     pass
+
+
+# Voices offered in Settings. Kokoro has one French voice and none for Arabic.
+VOICES = (
+    {"id": "ff_siwis", "lang": "fr", "name": "Siwis"},
+    {"id": "af_heart", "lang": "en", "name": "Heart (US)"},
+    {"id": "af_bella", "lang": "en", "name": "Bella (US)"},
+    {"id": "am_michael", "lang": "en", "name": "Michael (US)"},
+    {"id": "am_fenrir", "lang": "en", "name": "Fenrir (US)"},
+    {"id": "bf_emma", "lang": "en", "name": "Emma (UK)"},
+    {"id": "bm_george", "lang": "en", "name": "George (UK)"},
+)
 
 
 def model_files(settings: Settings) -> tuple[Path, Path]:
@@ -181,6 +193,10 @@ def _short_path(path: Path) -> str | None:
         return None
 
 
+def _same_size(a: Path, b: Path) -> bool:
+    return a.is_file() and b.is_file() and a.stat().st_size == b.stat().st_size
+
+
 def c_safe_data_dir(path: Path) -> Path:
     """A path the espeak-ng C library can open. On Windows it opens files with the ANSI
     code page: a folder with a non-ASCII character (C:\\Users\\USERµ\\...) is not found,
@@ -198,12 +214,12 @@ def c_safe_data_dir(path: Path) -> Path:
         if not str(target).isascii() or not str(target.parent.resolve()).isascii():
             continue
         try:
-            if not (target / "phontab").exists():
+            if not _same_size(target / "phontab", path / "phontab"):  # absent, or a damaged copy
                 tmp = target.with_name("espeak-ng-data.tmp")
                 shutil.rmtree(tmp, ignore_errors=True)
                 shutil.copytree(path, tmp)
                 shutil.rmtree(target, ignore_errors=True)
-                tmp.rename(target)
+                rename_folder(tmp, target)
             return target
         except OSError as exc:
             log.debug("cannot copy espeak-ng data to %s: %s", target, exc)

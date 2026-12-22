@@ -8,18 +8,28 @@ at full quality by the normal pipeline — live captions are never used for minu
 
 The decoding function is injected, so this module is testable without Whisper and the
 rest of Katib never depends on live mode.
+
+The recording itself is written to disk as it arrives (``LiveRecording``): a closed tab, a
+lost connection or a crash of the server loses at most the last moment.
 """
 
 from __future__ import annotations
 
 import re
+import os
+import shutil
+import threading
+import uuid
+import wave
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 import numpy as np
 
 from .audio import SAMPLE_RATE, pcm16_to_float
 from .textnorm import fold
+from .util import log, now_iso, read_json, write_json
 
 Word = tuple[float, float, str]  # (start, end, text) in seconds from the recording start
 DecodeFn = Callable[[np.ndarray], list[Word]]  # times relative to the given window
@@ -45,7 +55,8 @@ class LiveTranscriber:
     window_s: float = 12.0
     step_s: float = 1.0
     max_line_s: float = 8.0
-    _chunks: list[np.ndarray] = field(default_factory=list)
+    _buffer: np.ndarray = field(default_factory=lambda: np.zeros(0, dtype=np.float32))  # recent audio only
+    _buffer_start: int = 0  # sample index of the first buffered sample
     _total: int = 0
     _last_decode_at: int = 0
     _committed_until: float = 0.0
@@ -57,22 +68,23 @@ class LiveTranscriber:
     def duration(self) -> float:
         return self._total / SAMPLE_RATE
 
-    def audio(self) -> np.ndarray:
-        return np.concatenate(self._chunks) if self._chunks else np.zeros(0, dtype=np.float32)
-
     def append(self, samples: np.ndarray) -> None:
-        """Keep audio without decoding (captions unavailable)."""
-        if len(samples):
-            self._chunks.append(samples.astype(np.float32))
-            self._total += len(samples)
+        """Add audio. Only what the next decode can still need is kept: the recording itself
+        is on disk, and joining a whole hour again every second would never keep up."""
+        if not len(samples):
+            return
+        self._buffer = np.concatenate([self._buffer, samples.astype(np.float32)])
+        self._total += len(samples)
+        keep_from = max(0, self._total - int((self.window_s + 2 * self.step_s + 1) * SAMPLE_RATE))
+        if keep_from > self._buffer_start + SAMPLE_RATE:
+            self._buffer = self._buffer[keep_from - self._buffer_start :].copy()
+            self._buffer_start = keep_from
 
     def feed_pcm16(self, data: bytes) -> LiveUpdate | None:
         return self.feed(pcm16_to_float(data))
 
     def feed(self, samples: np.ndarray) -> LiveUpdate | None:
-        if len(samples):
-            self._chunks.append(samples.astype(np.float32))
-            self._total += len(samples)
+        self.append(samples)
         if self._total - self._last_decode_at < int(self.step_s * SAMPLE_RATE):
             return None
         self._last_decode_at = self._total
@@ -85,8 +97,8 @@ class LiveTranscriber:
     def _step(self, final: bool) -> LiveUpdate:
         start = max(self._committed_until, self.duration - self.window_s)
         if final:
-            start = self._committed_until
-        audio = self.audio()[int(start * SAMPLE_RATE) :]
+            start = max(self._committed_until, self._buffer_start / SAMPLE_RATE)
+        audio = self._buffer[max(0, int(start * SAMPLE_RATE) - self._buffer_start) :]
         words = [(s + start, e + start, w) for s, e, w in (self.decode(audio) if len(audio) > SAMPLE_RATE * 0.3 else [])]
         hyp = [w for w in words if w[1] > self._committed_until + 0.05 and _key(w[2])]
 
@@ -130,6 +142,91 @@ class LiveTranscriber:
         return line
 
 
+class CaptionsBusy(RuntimeError):
+    """Whisper is transcribing another meeting: captions wait, the recording goes on."""
+
+
+def live_dir(data_dir: Path) -> Path:
+    return Path(data_dir) / "live"
+
+
+class LiveRecording:
+    """Raw 16 kHz mono PCM appended to ``data/live/<id>/audio.pcm`` while it is recorded."""
+
+    def __init__(self, data_dir: Path, params: dict | None = None, *, folder: Path | None = None):
+        self.folder = folder or live_dir(data_dir) / uuid.uuid4().hex[:12]
+        self.path = self.folder / "audio.pcm"
+        self._fh = None
+        self._lock = threading.Lock()
+        if folder is None:
+            self.folder.mkdir(parents=True)
+            write_json(self.folder / "recording.json", {"started_at": now_iso(), "params": dict(params or {})})
+            self._fh = self.path.open("ab")
+
+    @property
+    def info(self) -> dict:
+        return read_json(self.folder / "recording.json", default={}) or {}
+
+    @property
+    def duration(self) -> float:
+        with self._lock:
+            if self._fh is not None:
+                self._fh.flush()
+        return self.path.stat().st_size / 2 / SAMPLE_RATE if self.path.exists() else 0.0
+
+    def write(self, data: bytes) -> None:
+        with self._lock:
+            if self._fh is None:
+                return
+            self._fh.write(data[: len(data) - len(data) % 2])
+            self._fh.flush()
+
+    def close(self) -> None:
+        with self._lock:
+            if self._fh is not None:
+                self._fh.flush()
+                os.fsync(self._fh.fileno())
+                self._fh.close()
+                self._fh = None
+
+    def to_wav(self, dst: Path) -> None:
+        self.close()
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("rb") as src, wave.open(str(dst), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(SAMPLE_RATE)
+            while block := src.read(1 << 20):
+                out.writeframes(block[: len(block) - len(block) % 2])
+
+    def saved_as(self, meeting_id: str) -> None:
+        """The meeting exists: this raw copy must not become a second one at the next start,
+        even if Windows refuses to delete it now."""
+        write_json(self.folder / "recording.json", {**self.info, "saved_as": meeting_id})
+
+    def discard(self) -> None:
+        self.close()
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def leftover_recordings(data_dir: Path) -> list[LiveRecording]:
+    """Recordings whose meeting was never created (Katib stopped while recording)."""
+    root = live_dir(data_dir)
+    if not root.is_dir():
+        return []
+    out = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir()):
+        rec = LiveRecording(data_dir, folder=folder)
+        if rec.info.get("saved_as"):
+            rec.discard()
+        elif rec.duration >= 1.0:
+            out.append(rec)
+        else:
+            log.info("empty live recording removed: %s", folder.name)
+            rec.discard()
+    return out
+
+
 def whisper_decoder(settings, language: str | None = None) -> DecodeFn:
     """Decode function backed by faster-whisper (fast settings, word timestamps)."""
     from .asr import GPU_LOCK, MODELS
@@ -138,7 +235,10 @@ def whisper_decoder(settings, language: str | None = None) -> DecodeFn:
     lang = None if language in (None, "", "auto") else ("ar" if language == "aeb" else language)
 
     def decode(audio: np.ndarray) -> list[Word]:
-        with GPU_LOCK:
+        # Never wait for a meeting being transcribed: captions would fall minutes behind.
+        if not GPU_LOCK.acquire(timeout=0.2):
+            raise CaptionsBusy()
+        try:
             model = MODELS.get(settings, name).model
             segments, _ = model.transcribe(audio, language=lang, beam_size=1, word_timestamps=True, vad_filter=True, condition_on_previous_text=False)
             out: list[Word] = []
@@ -146,5 +246,7 @@ def whisper_decoder(settings, language: str | None = None) -> DecodeFn:
                 for w in seg.words or []:
                     out.append((float(w.start), float(w.end), w.word))
             return out
+        finally:
+            GPU_LOCK.release()
 
     return decode

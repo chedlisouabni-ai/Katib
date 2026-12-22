@@ -41,8 +41,8 @@ temperature = 0.0        # deterministic output
 seed = 42
 keep_alive = "30m"       # keep Qwen loaded between meetings (Ollama frees it after 30 min idle)
 retries = 1              # one retry with the validation errors
-extract_prompt = "v4"    # prompts/extract_notes.v4.md (shorter answer); "v3" = previous version
-minutes_prompt = "v4"    # prompts/minutes.v4.md; "v3" = previous version
+extract_prompt = "v5"    # prompts/extract_notes.v5.md (key points added); "v4" and "v3" = previous versions
+minutes_prompt = "v5"    # prompts/minutes.v5.md; "v4" and "v3" = previous versions
 
 [tts]
 voice = "af_heart"       # English voice

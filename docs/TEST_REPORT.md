@@ -1,5 +1,7 @@
 # Test report (2026-12-19)
 
+> Historical report (lots 1 to 6). Current one: [../TEST_REPORT.md](../TEST_REPORT.md).
+
 ## 1. Automated tests, development container (Linux, no GPU, no Ollama, no sound card)
 
 Command: `.venv/bin/python -m pytest -q` and `cd web && node --test`.

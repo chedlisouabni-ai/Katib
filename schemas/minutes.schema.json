@@ -4,31 +4,169 @@
   "title": "Katib minutes",
   "description": "Final structured minutes. Decisions, actions and questions are copied from verified notes by code; the model only writes the summary and topic titles.",
   "type": "object",
-  "required": ["schema_version", "meeting_id", "title", "summary", "topics", "decisions", "action_items", "open_questions", "status"],
+  "required": [
+    "schema_version",
+    "meeting_id",
+    "title",
+    "summary",
+    "topics",
+    "decisions",
+    "action_items",
+    "open_questions",
+    "status"
+  ],
   "properties": {
-    "schema_version": {"const": 2},
-    "meeting_id": {"type": "string"},
-    "title": {"type": "string"},
-    "started_at": {"type": ["string", "null"]},
-    "duration_s": {"type": ["number", "null"], "minimum": 0},
-    "spoken_languages": {"type": "array", "items": {"type": "string"}},
-    "output_language": {"enum": ["fr", "en", "ar"]},
+    "schema_version": {
+      "const": 2
+    },
+    "meeting_id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "duration_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "spoken_languages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "output_language": {
+      "enum": [
+        "fr",
+        "en",
+        "ar"
+      ]
+    },
     "participants": {
       "type": "array",
-      "items": {"type": "object", "required": ["name"], "properties": {"id": {"type": ["string", "null"]}, "name": {"type": "string"}}}
+      "items": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
     },
-    "agenda": {"type": ["string", "null"]},
-    "summary": {"type": "string"},
-    "topics": {"type": "array", "items": {"$ref": "notes.schema.json#/$defs/topic"}},
-    "decisions": {"type": "array", "items": {"$ref": "notes.schema.json#/$defs/decision"}},
-    "action_items": {"type": "array", "items": {"$ref": "notes.schema.json#/$defs/action"}},
-    "open_questions": {"type": "array", "items": {"$ref": "notes.schema.json#/$defs/question"}},
-    "status": {"enum": ["draft", "reviewed"]},
-    "method": {"enum": ["llm", "rules", "mixed"]},
-    "model": {"type": ["string", "null"]},
-    "warnings": {"type": "array", "items": {"type": "string"}},
-    "generated_at": {"type": "string"},
-    "edited": {"type": "boolean"},
-    "legacy": {"type": "boolean"}
+    "agenda": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "$ref": "notes.schema.json#/$defs/topic"
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "$ref": "notes.schema.json#/$defs/decision"
+      }
+    },
+    "action_items": {
+      "type": "array",
+      "items": {
+        "$ref": "notes.schema.json#/$defs/action"
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "$ref": "notes.schema.json#/$defs/question"
+      }
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "reviewed"
+      ]
+    },
+    "method": {
+      "enum": [
+        "llm",
+        "rules",
+        "mixed"
+      ]
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "edited": {
+      "type": "boolean"
+    },
+    "legacy": {
+      "type": "boolean"
+    },
+    "key_points": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "evidence"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^K[0-9]+$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "https://katib.local/schemas/notes.schema.json#/$defs/evidence"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
   }
 }

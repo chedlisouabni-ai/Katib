@@ -31,6 +31,8 @@ export function PlayerProvider({ src, children }) {
   const [muted, setMuted] = useState(false);
   const [rate, setRateState] = useState(1);
   const [failed, setFailed] = useState(false);
+  // play() is rejected with AbortError when a pause or a new position interrupts it: not a failure.
+  const onPlayError = useCallback((error) => error?.name !== "AbortError" && setFailed(true), []);
 
   const emit = useCallback((t) => {
     listeners.current.forEach((fn) => fn(t));
@@ -66,8 +68,10 @@ export function PlayerProvider({ src, children }) {
     if (audioRef.current) {
       audioRef.current.volume = volume;
       audioRef.current.muted = muted;
+      audioRef.current.defaultPlaybackRate = rate; // kept when the source is loaded again
+      audioRef.current.playbackRate = rate;
     }
-  }, [volume, muted, src]);
+  }, [volume, muted, rate, src]);
 
   const api = useMemo(() => {
     const audio = () => audioRef.current;
@@ -78,12 +82,12 @@ export function PlayerProvider({ src, children }) {
         el.currentTime = Math.max(0, Number(t)); // exact decimal time
         setTime(el.currentTime);
         emit(el.currentTime);
-        if (play) el.play().catch(() => setFailed(true));
+        if (play) el.play().catch(onPlayError);
       },
       toggle: () => {
         const el = audio();
         if (!el) return;
-        if (el.paused) el.play().catch(() => setFailed(true));
+        if (el.paused) el.play().catch(onPlayError);
         else el.pause();
       },
       skip: (delta) => {
@@ -103,17 +107,14 @@ export function PlayerProvider({ src, children }) {
         }
       },
       toggleMute: () => setMuted((m) => !m),
-      setRate: (r) => {
-        setRateState(r);
-        if (audio()) audio().playbackRate = r;
-      },
+      setRate: setRateState,
       subscribe: (fn) => {
         listeners.current.add(fn);
         return () => listeners.current.delete(fn);
       },
       now: () => audio()?.currentTime || 0,
     };
-  }, [emit]);
+  }, [emit, onPlayError]);
 
   const value = { ...api, src, playing, time, duration, volume, muted, rate, failed };
 
@@ -153,14 +154,18 @@ export function PlayerBar({ title }) {
   const player = usePlayer();
   const [scrub, setScrub] = useState(null);
 
-  // Space toggles play/pause when focus is not in a text field.
+  // Space plays or pauses, the arrows move by 5 seconds, unless a control has the focus.
   useEffect(() => {
     if (!player?.src) return undefined;
     const onKey = (event) => {
       const tag = event.target?.tagName;
-      if (event.code !== "Space" || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(tag) || event.target?.isContentEditable) return;
+      if (["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(tag) || event.target?.isContentEditable) return;
+      if (event.ctrlKey || event.altKey || event.metaKey || document.querySelector("dialog[open]")) return;
+      if (event.code === "Space") player.toggle();
+      else if (event.code === "ArrowLeft") player.skip(-5);
+      else if (event.code === "ArrowRight") player.skip(5);
+      else return;
       event.preventDefault();
-      player.toggle();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

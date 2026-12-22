@@ -64,10 +64,69 @@ def replace_file(src: str | os.PathLike, dst: str | os.PathLike, attempts: int =
             time.sleep(0.05 * (i + 1))
 
 
+def rename_folder(source: Path, target: Path, attempts: int = 12) -> None:
+    """Rename a folder, waiting a moment on Windows while the player or an antivirus still
+    holds one of its files."""
+    for i in range(attempts):
+        try:
+            os.rename(source, target)
+            return
+        except PermissionError:
+            if i == attempts - 1:
+                raise
+            time.sleep(0.05 * (i + 1))
+
+
+class FileLock:
+    """Exclusive lock on a file, released by the system when the process ends, however it ends
+    (no stale lock after a crash)."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._fh = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fh = self.path.open("a+b")
+        try:
+            if IS_WINDOWS:
+                import msvcrt
+
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            fh.close()
+            return False
+        self._fh = fh
+        return True
+
+    def release(self) -> None:
+        if self._fh is not None:
+            self._fh.close()
+            self._fh = None
+
+
+def log_to_file(folder: Path) -> Path:
+    """Also write the log to ``data/logs/katib.log`` (1 MB, 3 older files kept), so that a
+    problem can be looked at after the window was closed. No meeting content is logged."""
+    from logging.handlers import RotatingFileHandler
+
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "katib.log"
+    handler = RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding="utf-8", delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    logging.getLogger().addHandler(handler)
+    return path
+
+
 def setup_logging(verbose: bool = False) -> None:
     level = logging.DEBUG if verbose else logging.INFO
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    for noisy in ("httpx", "httpcore", "faster_whisper", "phonemizer", "urllib3"):
+    for noisy in ("httpx", "httpcore", "faster_whisper", "phonemizer", "urllib3", "fontTools"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
 

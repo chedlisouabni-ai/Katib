@@ -42,24 +42,48 @@ EXPLICIT_DECISION = re.compile(
     r"c'est decide|c'est validé|c'est valide|validé|approved|final decision|will be (?:expelled|excluded|"
     r"cancelled|canceled|postponed|moved|approved|removed)|sera (?:exclu|annulé|annule|reporté|reporte|validé))\b"
 )
+# These patterns are matched on folded text (lower case, no accents).
 AGREEMENT = re.compile(
-    r"\b(i agree|agreed|agree|okay|ok|works for me|that works|sounds good|fine|yes|d'accord|ça marche|ca marche|"
-    r"oui|bien sûr|parfait|behi|mrigel|ey|eyy|walla|c'est bon|deal)\b"
+    r"\b(i agree|agreed|agree|okay|ok|works for me|that works|sounds good|fine|yes|yeah|yep|sure|no problem|"
+    r"d'accord|ca marche|ca me va|pas de probleme|aucun probleme|pas de souci|entendu|"
+    r"oui|bien sur|parfait|behi|mrigel|ey|eyy|walla|c'est bon|deal)\b"
 )
 DISAGREE = re.compile(
-    r"\b(too close|too late|no|non|not ok|pas d'accord|je ne suis pas d'accord|i disagree|mouch behi|mech behi)\b"
+    r"\b(too close|too late|no(?! (?:problem|worries|issue|objection))|non(?! plus)|not ok|pas d'accord|"
+    r"je ne suis pas d'accord|i disagree|mouch behi|mech behi)\b"
 )
 HYPOTHESIS = re.compile(
-    r"\b(i was thinking|i think we could|maybe|perhaps|what if|might|je pensais|peut-être|peut etre|"
-    r"on pourrait|ça dépend|ca depend|ynajem|momken)\b"
+    r"\b(i was thinking|i think we could|maybe|perhaps|what if|might|je pensais|peut-etre|peut etre|"
+    r"on pourrait|ca depend|ynajem|momken)\b"
 )
 QUESTION_WORDS = re.compile(
     r"\b(do we|did we|are we|is there|have we|should we|who|when|where|what|which|how|est-ce qu|qui|quand|"
     r"où|ou est|comment|pourquoi|chnowa|chnia|kifech|3lech|wa9tech|wakteh|chkoun|win)\b"
 )
+ARABIC_QUESTION = re.compile(r"(؟|\b(هل|متى|كيف|لماذا|شنوة|شنوا|شكون|وقتاش|علاش|كيفاش|وين|قداش)\b)")
+# Something already done is a report, not a task to follow ("c'est fait", "I already sent it").
+DONE = re.compile(
+    r"\b(it'?s (?:already )?done|(?:is|are|was|were|got) already (?:done|sent|booked|paid|finished|ready)|i(?:'ve| have) already|i already|we(?:'ve| have) already|we already|"
+    r"c'est (?:deja )?(?:fait|regle|envoye|reserve|paye|fini|termine)|j'ai deja|on a deja|nous avons deja|deja fait|deja envoye|"
+    r"3malt(?:ha|hom|ou)?|kammalt(?:ha|hom|ou)?|kamalt(?:ha|hom|ou)?)\b"
+)
 UNRESOLVED = re.compile(
     r"\b(not yet|we still need|still need to|to be decided|tbd|no idea|we don't know|pas encore|on ne sait pas|"
     r"on sait pas|aucune idée|à décider|a decider|maandich|ma3andich|mazal|mazelna)\b"
+)
+
+# Opening an agenda point is not a decision, even when the others say "okay".
+AGENDA = re.compile(
+    r"\b(?:let'?s|we(?:'ll| will| can)?|i(?:'ll| will)) (?:start|begin)(?: (?:with|by)\b|\s*[.!?,]|$)"
+    r"|\blet'?s (?:continue|go on|move on|carry on)(?: to\b|\s*[.!?,]|$)|\blet'?s (?:see|talk)\b"
+    r"|\bon (?:commence|demarre)(?: (?:par|avec)\b|\s*[.!?,]|$)|\bon (?:continue|enchaine|reprend)(?:\s*[.!?,]|$)"
+    r"|\bon passe (?:a la suite|au (?:point|sujet)|a l'autre)"
+)
+# "Sure, I'll do it": accepts what was just asked and says nothing else.
+_ACCEPTANCE_WORDS = set(
+    "i ll will can do it that this sure yes yeah yep ok okay fine of course no problem right alright great handle take care on "
+    "je vais le la l les m en occupe charge ferai fais faire peux oui d accord pas probleme souci bien ca y c est bon bien sur "
+    "taw na3mlou na3mlha behi ey".split()
 )
 
 NAME_STOPWORDS = {
@@ -93,9 +117,22 @@ def named_subjects(sentence: str) -> list[str]:
     return names
 
 
+def is_bare_acceptance(text: str) -> bool:
+    """True for "Sure, I'll do it" / "Oui, je m'en occupe": a commitment without its content."""
+    f = fold(text)
+    return bool(FIRST_PERSON.search(f)) and all(w in _ACCEPTANCE_WORDS for w in re.findall(r"[^\W_]+", f))
+
+
+def is_agenda(text: str) -> bool:
+    """True for "let's start with the budget": it announces a point, it decides nothing."""
+    return bool(AGENDA.search(fold(text)))
+
+
 def classify_sentence(sentence: str) -> tuple[str, str, str] | None:
     """Return (kind, strength, reason) for one sentence, or None."""
     f = fold(sentence)
+    if DONE.search(f) and not FIRST_PERSON.search(f):
+        return None
     if FIRST_PERSON.search(f):
         return ("action", "strong", "first-person commitment")
     if named_subjects(sentence) or ROLE_SUBJECT.search(sentence):
@@ -108,7 +145,7 @@ def classify_sentence(sentence: str) -> tuple[str, str, str] | None:
         return ("decision", "medium", "proposal")
     if COLLECTIVE.search(f):
         return ("action", "medium", "collective obligation")
-    if "?" in sentence and QUESTION_WORDS.search(f):
+    if ("?" in sentence and QUESTION_WORDS.search(f)) or "؟" in sentence:
         return ("question", "medium", "question")
     return None
 
@@ -163,7 +200,7 @@ def detect(segments: list[dict]) -> list[Candidate]:
             cand = Candidate(seg["id"], kind, strength, _with_context(sents, si, kind), reason)
             following = segments[idx + 1 : idx + 3]
             if kind == "decision" and reason == "proposal":
-                if HYPOTHESIS.search(fold(sent)):
+                if HYPOTHESIS.search(fold(sent)) or is_agenda(sent):
                     continue
                 support = []
                 for nxt in following:
@@ -177,8 +214,6 @@ def detect(segments: list[dict]) -> list[Candidate]:
                     cand.strength = "strong"
                     cand.reason = "proposal followed by agreement"
                     cand.support_segment_ids = support[:1]
-                elif re.search(r"\blet'?s (start|begin|go|continue|see|talk)\b|\bon commence\b", fold(sent)):
-                    continue
             if kind == "question":
                 if any(UNRESOLVED.search(fold(s.get("text") or "")) for s in following):
                     cand.reason = "question left unresolved"

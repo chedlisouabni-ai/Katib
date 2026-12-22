@@ -42,7 +42,8 @@ def ensure_demo_files(settings: Settings) -> None:
             shutil.copyfile(PACKAGED / name, dst)
 
 
-def generate_demo_audio(settings: Settings, force: bool = False) -> tuple[Path, Path]:
+def generate_demo_audio(settings: Settings, force: bool = False, progress: Callable[[float, str], None] | None = None) -> tuple[Path, Path]:
+    progress = progress or (lambda p, m: None)
     ensure_demo_files(settings)
     script_p, wav_p, gold_p = demo_paths(settings)
     if wav_p.exists() and gold_p.exists() and not force:
@@ -51,12 +52,13 @@ def generate_demo_audio(settings: Settings, force: bool = False) -> tuple[Path, 
         raise FileNotFoundError(t("err.demo_script_missing", path=script_p))
     ok, msg = tts.status(settings)
     if not ok:
-        raise tts.TTSUnavailable(f"impossible de générer la démo : {msg}")
+        raise tts.TTSUnavailable(msg)
     script = json.loads(script_p.read_text(encoding="utf-8"))
     engine = tts._engine(settings)
-    pieces, segments, t = [], [], 0.0
+    pieces, segments, clock = [], [], 0.0
     gap = np.zeros(int(0.35 * SAMPLE_RATE), dtype=np.float32)
     for i, utt in enumerate(script["utterances"]):
+        progress(0.02, f"demo:{i + 1}/{len(script['utterances'])}")
         lang, _ = langmod.detect(utt["text"])
         en_voice, fr_voice = VOICES.get(utt["speaker"], ("af_heart", "ff_siwis"))
         voice, code = (fr_voice, "fr-fr") if lang == "fr" else (en_voice, "en-us")
@@ -67,11 +69,11 @@ def generate_demo_audio(settings: Settings, force: bool = False) -> tuple[Path, 
             x_new = np.linspace(0, 1, int(len(samples) * SAMPLE_RATE / rate), endpoint=False)
             samples = np.interp(x_new, x_old, samples).astype(np.float32)
         dur = len(samples) / SAMPLE_RATE
-        segments.append({"id": i, "t_start": round(t, 2), "t_end": round(t + dur, 2), "text": utt["text"], "speaker": utt["speaker"]})
+        segments.append({"id": i, "t_start": round(clock, 2), "t_end": round(clock + dur, 2), "text": utt["text"], "speaker": utt["speaker"]})
         pieces += [samples, gap]
-        t += dur + len(gap) / SAMPLE_RATE
+        clock += dur + len(gap) / SAMPLE_RATE
     save_wav(wav_p, np.concatenate(pieces))
-    write_json(gold_p, {"meeting_id": "demo-club-board", "title": script.get("title", DEMO_TITLE), "language": "auto", "duration_s": round(t, 2), "segments": segments})
+    write_json(gold_p, {"meeting_id": "demo-club-board", "title": script.get("title", DEMO_TITLE), "language": "auto", "duration_s": round(clock, 2), "segments": segments})
     return wav_p, gold_p
 
 
@@ -84,7 +86,7 @@ def run_demo(pipe, progress: Callable[[float, str], None] | None = None, *, fast
     """Create a demo meeting and process it. Returns the meeting id."""
     progress = progress or (lambda p, m: None)
     settings = pipe.settings
-    progress(0.02, "Préparation de la démo")
+    progress(0.02, "demo")
     out_lang = output_language or settings.app.output_language
     if fast:
         # The reference transcript is enough: the audio is attached only when it exists
@@ -92,7 +94,7 @@ def run_demo(pipe, progress: Callable[[float, str], None] | None = None, *, fast
         ensure_demo_files(settings)
         _, wav_p, gold_p = demo_paths(settings)
         try:
-            wav_p, gold_p = generate_demo_audio(settings, force=force)
+            wav_p, gold_p = generate_demo_audio(settings, force=force, progress=progress)
         except (tts.TTSUnavailable, FileNotFoundError):
             if not gold_p.exists():
                 raise
@@ -102,7 +104,7 @@ def run_demo(pipe, progress: Callable[[float, str], None] | None = None, *, fast
             pipe.import_audio(mid, wav_p)
         pipe.process(mid, progress)
     else:
-        wav_p, _ = generate_demo_audio(settings, force=force)
+        wav_p, _ = generate_demo_audio(settings, force=force, progress=progress)
         mid = pipe.create_from_audio(wav_p, title=DEMO_TITLE, started_at=DEMO_DATE, output_language=out_lang, is_test=True)
         pipe.process(mid, progress, diarize_voices=True)
     return mid

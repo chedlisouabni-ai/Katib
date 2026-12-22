@@ -50,18 +50,11 @@ def test_missing_kokoro_keeps_the_text_brief(storage, settings, demo_transcript)
 def test_minutes_with_model_written_summary(storage, llm_settings, demo_transcript):
     from .test_extraction import _extract_answer
 
-    brief_text = (
-        "Voici le point sur la réunion du bureau. L'atelier est déplacé au 5 décembre. Sami réserve la salle avant le 20 novembre. "
-        "Nour envoie le brouillon de l'annonce à Amina avant le 28 novembre. Sami confirme le matériel audiovisuel avant le 22 novembre. "
-        "Amina demande le solde exact au trésorier demain. Le traiteur est plafonné à 300 dinars. Une date de repli reste à décider. "
-        "Ce compte rendu est un brouillon à relire avant diffusion."
-    )
     fake = FakeOllama(
         extract=_extract_answer,
         minutes={
             "summary": "Le bureau a déplacé l'atelier au 5 décembre et plafonné le traiteur à 300 dinars.",
             "topics": [{"title": "Atelier", "summary": "Date et budget.", "first_segment_id": 0, "last_segment_id": 16}],
-            "brief": brief_text,
         },
     )
     pipe = Pipeline(Storage(llm_settings), llm_settings, fake.client(llm_settings))
@@ -69,8 +62,8 @@ def test_minutes_with_model_written_summary(storage, llm_settings, demo_transcri
     minutes = pipe.minutes(mid)
     assert "5 décembre" in minutes["summary"]
     brief = pipe.brief(mid, speak=False)
-    assert "Sami" in brief["text"]
-    # the brief comes from the same call as the summary: no separate brief request
+    assert "Sami" in brief["text"] and "20 novembre" in brief["text"]
+    # the spoken text is composed by code from the minutes: the model is not asked for it
     assert len(fake.calls_of("brief")) == 0 and len(fake.calls_of("minutes")) == 1
 
 
@@ -83,7 +76,6 @@ def test_only_the_faulty_sentence_is_removed(storage, llm_settings, demo_transcr
         minutes={
             "summary": "L'atelier est déplacé au 5 décembre. Le budget total est de 13 000 dinars. Une date de repli reste à décider.",
             "topics": [],
-            "brief": "",
         },
     )
     pipe = Pipeline(Storage(llm_settings), llm_settings, fake.client(llm_settings))
@@ -98,7 +90,7 @@ def test_only_the_faulty_sentence_is_removed(storage, llm_settings, demo_transcr
 def test_summary_with_invented_number_is_refused(storage, llm_settings, demo_transcript):
     from .test_extraction import _extract_answer
 
-    fake = FakeOllama(extract=_extract_answer, minutes={"summary": "Le budget est de 5000 dinars.", "topics": [], "brief": ""}, brief={"text": "x"})
+    fake = FakeOllama(extract=_extract_answer, minutes={"summary": "Le budget est de 5000 dinars.", "topics": []})
     pipe = Pipeline(Storage(llm_settings), llm_settings, fake.client(llm_settings))
     mid = pipe.create_from_transcript(demo_transcript, title="Démo", started_at="2026-11-09", output_language="fr")
     minutes = pipe.minutes(mid)

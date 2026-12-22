@@ -405,15 +405,18 @@ bash scripts/build_web.sh
 
 Open `http://127.0.0.1:7860`.
 
-The web UI (in French) has:
+The web UI is in English or French (button at the top right). It has:
 
-- **Nouvelle réunion** — record live with captions (browser microphone over a WebSocket), import a file, or run the demo. Options: spoken language (automatic per segment, or forced), **language of the minutes** (French, English, Arabic), voice separation, glossary, agenda, and whether minutes are written right after transcription.
-- **Réunion** — a **draft to review** banner; decisions, actions and open questions, each with its exact quote, speaker and `[mm:ss]` (click it to jump to the transcript line); confidence and reviewer notes (e.g. "ajouté par les règles", "le modèle proposait « treasurer »"); edit an action's owner, recipient and deadline, remove a false positive, then **Marquer comme relu**. Tabs for the transcript (language of each segment, darija original text), Markdown minutes (regenerate in another language), spoken brief, and questions.
-- **Exporter** — Markdown, text, WhatsApp, Word, PDF, JSON and the brief as OGG.
-- **Voix** — rename Pers A / Pers B; the name replaces the label everywhere.
-- **Bibliothèque** — every meeting on this machine (Katib v1 meetings included, marked "ancien format").
+- **New meeting**: record live with captions, import a file, or run the demo. Options: spoken language, language of the minutes (French, English, Arabic), voice separation, glossary, agenda. You can leave the page during the processing, start another meeting (it waits its turn), or stop a job. A file that is already in the library is refused with a link to the existing meeting; you can still import it again.
+- **Meeting page**: a draft to review. Decisions, actions, open questions and key points, each with its exact quote, speaker and time (click to listen). Correct a text, an owner or a due date, remove a false positive (and undo), rename a voice, then **Mark as reviewed**. Corrections stay possible while the audio summary is being recorded.
+- **Transcript**: click a word to listen from there; the word being spoken is highlighted; search ignores accents.
+- **Questions**: answers come with their source. When Katib is not sure, it says so and shows the passages.
+- **Processing tab**: measured times, sentences removed by the checks, items you removed, and earlier versions of the minutes.
+- **Export**: Markdown, text, WhatsApp, Word, PDF, JSON and the audio summary as OGG.
+- **Library**: search in titles, minutes and everything that was said; filters; rename; trash with restore. Katib never empties the trash by itself.
+- **Settings**: default choices for new meetings, voice and speed with a preview, models, glossary, microphone test, import of an older library.
 
-Use `--port 7861` if 7860 is taken. The server binds to `127.0.0.1` by default, so it is not exposed to the network.
+If port 7860 is taken, Katib uses the next free one and says so (`--port 7861` forces one). The server binds to `127.0.0.1` by default, so it is not exposed to the network.
 
 ---
 
@@ -439,7 +442,9 @@ Use `--port 7861` if 7860 is taken. The server binds to `127.0.0.1` by default, 
 | Windows: `cublas64_12.dll` / `cudnn_ops64_9.dll` not found | Install the GPU libraries: `uv pip install --python .venv\Scripts\python.exe -e ".[gpu]"` (or rerun `windows-install.cmd`), update the NVIDIA driver, then `.\.venv\Scripts\katib doctor --gpu-probe`. |
 | Windows: `nvidia-smi` not found but you have an NVIDIA card | Install the current NVIDIA driver (GeForce/Studio), then rerun `windows-install.cmd`. |
 | Windows: Ollama does not start | Start the Ollama app from the Start menu, or read `data\ollama.err.log`. `powershell -ExecutionPolicy Bypass -File scripts\start_ollama.ps1` pulls the model if missing. |
-| Windows: port 7860 already in use | `windows-start.cmd -Port 7870` |
+| Windows: port 7860 already in use | Katib takes the next free port by itself. To choose one: `windows-start.cmd -Port 7870` |
+| “This document contains Arabic…” when exporting a PDF | Run `windows-install.cmd` again (it adds the `uharfbuzz` package), or export to Word. |
+| A meeting was cut by a power failure or a closed window | Open it and choose **Process now**: the recording and the transcript already made are kept. |
 | Windows: `PermissionError` while saving | Another program holds the file (OneDrive, antivirus). Katib retries for a moment; move the project out of OneDrive if it keeps happening. |
 
 Useful environment variables:
@@ -466,7 +471,7 @@ KATIB_DIARIZE=1            # separate voices by default
 make test                                   # offline tests (fake Whisper, fake Ollama)
 .venv/bin/katib eval --mode rules           # reference set eval/gold, no model
 .venv/bin/katib eval --mode llm --runs 3    # with Ollama: same set, 3 runs (stability)
-.venv/bin/katib eval --mode llm --runs 3 --prompts v3 v4   # compare two extraction prompts
+.venv/bin/katib eval --mode llm --runs 3 --prompts v4 v5   # compare two extraction prompts
 .venv/bin/katib eval --review-sheet legacy-en-asr          # sheet to check an annotation by hand
 ```
 

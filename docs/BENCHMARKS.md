@@ -1,5 +1,7 @@
 # Katib benchmarks
 
+> Method and history (lots 1 to 6). Current numbers: [../BENCHMARKS.md](../BENCHMARKS.md).
+
 Only measured numbers are written here. Each figure gives the machine, the input and
 the result file it comes from. Estimates are marked as such and kept apart.
 
